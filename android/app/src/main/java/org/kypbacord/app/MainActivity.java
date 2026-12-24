@@ -68,7 +68,8 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBLE);
+        // MIXED_CONTENT_COMPATIBLE (=0): в стабе SDK 35 констант MIXED_CONTENT_* нет, используем литерал.
+        s.setMixedContentMode(0);
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
 
