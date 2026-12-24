@@ -108,11 +108,14 @@ jobs:
           unzip -q /tmp/gradle.zip -d /tmp
           echo "::error::DIAG unzip_exit=$?"
           /tmp/gradle-8.9/bin/gradle wrapper --gradle-version 8.9 --distribution-type bin > /tmp/wrapper.log 2>&1
-          echo "::error::DIAG wrapper_exit=$?"
-          tail -25 /tmp/wrapper.log | while IFS= read -r l; do echo "::error::W $l"; done
+          echo "::error::DIAG wrapper_exit=$? gradlew_exists=$(test -f ./gradlew && echo yes || echo no)"
           ./gradlew :app:assembleDebug --stacktrace > /tmp/build.log 2>&1
           echo "::error::DIAG build_exit=$?"
-          tail -45 /tmp/build.log | while IFS= read -r l; do echo "::error::B $l"; done
+          python3 -c "
+          import subprocess
+          tail = subprocess.run(['tail','-18','/tmp/build.log'], capture_output=True, text=True).stdout
+          print('::error::BUILDTAIL ' + ' /// '.join(tail.splitlines()))
+          "
           test -f app/build/outputs/apk/debug/app-debug.apk
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
