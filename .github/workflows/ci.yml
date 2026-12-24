@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "arena/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux (test + build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+      - name: Unit tests (crypto vectors, protocol)
+        run: cargo test --release
+      - name: Build
+        run: cargo build --release
+      - name: Self-test
+        run: ./target/release/kypbacord --check
+      - name: End-to-end (host + client pairing, chat, file, unpair, reconnect)
+        run: KYPBACORD_BIN=$PWD/target/release/kypbacord python3 tests/e2e.py
+
+  windows:
+    name: Windows (build check)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cargo build --release
+      - name: Self-test
+        run: .\target\release\kypbacord.exe --check

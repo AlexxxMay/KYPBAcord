@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>KYPBAcord</string>
+  <key>CFBundleDisplayName</key>
+  <string>KYPBAcord</string>
+  <key>CFBundleIdentifier</key>
+  <string>org.kypbacord.app</string>
+  <key>CFBundleExecutable</key>
+  <string>kypbacord</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.0.1</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>11.0</string>
+  <key>LSUIElement</key>
+  <false/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>KYPBAcord использует микрофон только для аудио- и видеозвонков внутри вашего чата.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>KYPBAcord использует камеру только для видеозвонков внутри вашего чата.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>KYPBAcord соединяется только с устройствами, сопряжёнными в вашем чате, в локальной сети.</string>
+</dict>
+</plist>

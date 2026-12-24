@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- KYPBAcord ходит только на сопряжённое устройство в локальной сети (http на loopback/LAN интерфейса).
+     Глобально cleartext разрешён осознанно для 0.0.1: адрес задаёт сам пользователь; см. SECURITY.md. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

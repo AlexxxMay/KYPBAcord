@@ -1,0 +1,151 @@
+name: Release 0.0.1
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v0.0.1"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-0.0.1
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Windows installer (EXE)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+      - name: Tests + build
+        run: |
+          cargo test --release
+          cargo build --release
+          .\target\release\kypbacord.exe --check
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = "C:\Program Files\Inno Setup 6\ISCC.exe" }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          & $iscc "/DSourceExe=$PWD\target\release\kypbacord.exe" "/DAppVersion=0.0.1" packaging\windows\KYPBAcord.iss
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/KYPBAcord-Setup-0.0.1.exe
+            target/release/kypbacord.exe
+
+  macos:
+    name: macOS DMG (11+, universal)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust (stable, universal targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+      - name: Build universal binary
+        run: |
+          cargo build --release --target x86_64-apple-darwin
+          cargo build --release --target aarch64-apple-darwin
+          mkdir -p KYPBAcord.app/Contents/MacOS
+          lipo -create target/x86_64-apple-darwin/release/kypbacord target/aarch64-apple-darwin/release/kypbacord -output KYPBAcord.app/Contents/MacOS/kypbacord
+          cp packaging/macos/Info.plist KYPBAcord.app/Contents/Info.plist
+          chmod +x KYPBAcord.app/Contents/MacOS/kypbacord
+          # Ad-hoc подпись: на arm64 неподписанные бинарники не запускаются.
+          codesign --force --deep --sign - KYPBAcord.app
+          KYPBAcord.app/Contents/MacOS/kypbacord --check
+      - name: Create DMG
+        run: |
+          mkdir -p dist staging
+          cp -R KYPBAcord.app staging/
+          ln -s /Applications staging/Applications
+          hdiutil create -volname KYPBAcord -srcfolder staging -ov -format UDZO dist/KYPBAcord-0.0.1.dmg
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/KYPBAcord-0.0.1.dmg
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Android SDK (platform 35)
+        uses: android-actions/setup-android@v3
+      - name: Install SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Gradle wrapper + assembleDebug
+        working-directory: android
+        run: |
+          curl -sL -o /tmp/gradle.zip https://github.com/gradle/gradle/releases/download/v8.9.0/gradle-8.9-bin.zip
+          unzip -q /tmp/gradle.zip -d /tmp
+          /tmp/gradle-8.9/bin/gradle wrapper --gradle-version 8.9 --distribution-type bin
+          ./gradlew :app:assembleDebug --stacktrace
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  linux:
+    name: Linux binary
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+      - name: Test + build
+        run: |
+          cargo test --release
+          cargo build --release
+          ./target/release/kypbacord --check
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: target/release/kypbacord
+
+  publish:
+    name: GitHub Release v0.0.1
+    needs: [windows, macos, android, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Prepare release files
+        run: |
+          mkdir -p release-assets
+          cp artifacts/windows/KYPBAcord-Setup-0.0.1.exe release-assets/
+          cp artifacts/windows/kypbacord.exe release-assets/kypbacord-windows-x64.exe
+          cp artifacts/macos/KYPBAcord-0.0.1.dmg release-assets/
+          cp artifacts/android/app-debug.apk release-assets/KYPBAcord-0.0.1.apk
+          cp artifacts/linux/kypbacord release-assets/kypbacord-linux-x86_64
+          chmod +x release-assets/kypbacord-linux-x86_64 || true
+          cd release-assets && sha256sum * > SHA256SUMS.txt; cd ..
+          ls -la release-assets
+      - name: Create or update release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.0.1
+          name: KYPBAcord 0.0.1
+          body_path: docs/RELEASE_NOTES_0.0.1.md
+          files: release-assets/*
+          fail_on_unmatched_files: true

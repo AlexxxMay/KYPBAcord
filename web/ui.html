@@ -1,0 +1,948 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="kypbacord-token" content="__KYPBAcord_TOKEN__">
+<title>KYPBAcord</title>
+<style>
+  :root{
+    --bg:#1e1f22; --bg2:#2b2d31; --bg3:#313338; --bg4:#383a40;
+    --text:#dbdee1; --muted:#949ba4; --accent:#5865f2; --accent2:#4752c4;
+    --green:#23a55a; --red:#f23f43; --yellow:#f0b232; --radius:10px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;display:flex;flex-direction:column}
+  button{font-family:inherit;cursor:pointer}
+  input,select,textarea{background:var(--bg);border:1px solid #1a1b1e;color:var(--text);border-radius:8px;padding:9px 11px;font-size:14px;width:100%}
+  input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  label{font-size:12px;color:var(--muted);display:block;margin:10px 0 4px;font-weight:600;text-transform:uppercase;letter-spacing:.4px}
+  .btn{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 16px;font-size:14px;font-weight:600}
+  .btn:hover{background:var(--accent2)}
+  .btn:disabled{opacity:.5;cursor:default}
+  .btn.secondary{background:var(--bg4)}
+  .btn.danger{background:var(--red)}
+  .btn.ghost{background:transparent;color:var(--text)}
+  .btn.small{padding:6px 10px;font-size:13px}
+  .hidden{display:none!important}
+
+  /* ---------- экран входа ---------- */
+  #screen-auth{flex:1;display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}
+  .auth-wrap{width:min(920px,100%)}
+  .logo{text-align:center;margin-bottom:6px}
+  .logo h1{font-size:44px;margin:0;letter-spacing:1px}
+  .logo h1 .accent{color:var(--accent)}
+  .logo p{color:var(--muted);margin:6px 0 22px}
+  .auth-cards{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media (max-width:760px){.auth-cards{grid-template-columns:1fr}}
+  .card{background:var(--bg2);border-radius:14px;padding:20px;border:1px solid #232428}
+  .card h2{margin:0 0 4px;font-size:20px}
+  .card .hint{color:var(--muted);font-size:13px;margin:0 0 8px}
+  .card .row{margin-top:14px}
+  .auth-error{background:#3d2626;border:1px solid #7a2e2e;color:#ffb4b4;border-radius:8px;padding:9px 12px;font-size:13px;margin-top:12px}
+  .pair-banner{background:#26392c;border:1px solid #2e6b45;color:#b7e6c8;border-radius:8px;padding:10px 12px;font-size:13px;margin-top:10px}
+
+  /* ---------- основной экран ---------- */
+  #screen-app{flex:1;display:flex;flex-direction:column;min-height:0}
+  header.topbar{background:var(--bg3);padding:10px 16px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #232428}
+  header.topbar .room{font-weight:700;font-size:17px}
+  header.topbar .room .accent{color:var(--accent)}
+  .status-badge{font-size:12px;padding:3px 9px;border-radius:20px;background:var(--bg4);color:var(--muted)}
+  .status-badge.online{background:#1d3b2a;color:#7ee2a8}
+  .status-badge.pending{background:#3b341d;color:#ffd47e}
+  .status-badge.error{background:#3d2626;color:#ffb4b4}
+  header.topbar .spacer{flex:1}
+  .icon-btn{background:var(--bg4);color:var(--text);border:0;border-radius:8px;padding:8px 11px;font-size:14px}
+  .icon-btn:hover{background:#43464d}
+  .icon-btn.active{background:var(--green);color:#fff}
+  .icon-btn.active.red{background:var(--red)}
+  main{flex:1;display:flex;min-height:0}
+  aside.sidebar{width:250px;flex:0 0 250px;background:var(--bg2);padding:14px 10px;overflow-y:auto;border-right:1px solid #232428}
+  aside.sidebar h3{font-size:12px;text-transform:uppercase;color:var(--muted);margin:4px 6px 10px;letter-spacing:.5px}
+  .member{display:flex;gap:10px;align-items:center;padding:7px 8px;border-radius:8px;cursor:pointer}
+  .member:hover{background:var(--bg4)}
+  .member.offline{opacity:.45}
+  .avatar{width:38px;height:38px;border-radius:50%;flex:0 0 38px;display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff;position:relative}
+  .avatar .dot{position:absolute;right:-1px;bottom:-1px;width:13px;height:13px;border-radius:50%;background:var(--green);border:3px solid var(--bg2)}
+  .avatar .dot.off{background:#80848e}
+  .member .meta{min-width:0}
+  .member .name{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .member .sub{font-size:12px;color:var(--green)}
+  .member .sub.off{color:var(--muted)}
+  .member .badges{font-size:12px}
+  .host-tag{font-size:10px;background:var(--accent);color:#fff;border-radius:4px;padding:1px 5px;margin-left:6px;vertical-align:2px;font-weight:700}
+  .pending-card{background:#3b341d;border:1px solid #6b5a26;border-radius:10px;padding:10px;margin:0 4px 10px}
+  .pending-card .t{font-weight:600;font-size:14px}
+  .pending-card .s{color:var(--muted);font-size:12px;margin:2px 0 8px}
+  .pending-card .row{display:flex;gap:8px}
+  .chat-col{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg3)}
+  #video-area{display:none;padding:12px;gap:10px;flex-wrap:wrap;background:#26272b;border-bottom:1px solid #232428}
+  #video-area.show{display:flex}
+  .tile{position:relative;width:280px;max-width:100%;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
+  .tile video{width:100%;height:100%;object-fit:contain;background:#000}
+  .tile .tlabel{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.65);padding:3px 8px;border-radius:6px;font-size:12px}
+  .tile.screen{border:2px solid var(--accent)}
+  #messages{flex:1;overflow-y:auto;padding:16px 18px}
+  .msg{display:flex;gap:12px;margin:0 0 16px}
+  .msg .avatar{width:40px;height:40px;flex-basis:40px}
+  .msg .body{min-width:0;flex:1}
+  .msg .head{font-size:13px}
+  .msg .head .who{font-weight:700;color:#fff}
+  .msg .head .when{color:var(--muted);margin-left:8px;font-size:12px}
+  .msg .text{font-size:15px;line-height:1.45;white-space:pre-wrap;word-break:break-word;margin-top:2px}
+  .msg.system{justify-content:center}
+  .msg.system .text{background:var(--bg4);color:var(--muted);font-size:13px;padding:4px 12px;border-radius:16px}
+  .msg.self .head .who{color:#9db4ff}
+  .file-card{background:var(--bg2);border:1px solid #232428;border-radius:10px;padding:10px 12px;margin-top:5px;display:flex;align-items:center;gap:12px;max-width:520px}
+  .file-card .fic{font-size:26px}
+  .file-card .fname{font-weight:600;font-size:14px;word-break:break-all}
+  .file-card .fmeta{color:var(--muted);font-size:12px}
+  .file-card .fbar{height:6px;background:var(--bg);border-radius:4px;margin-top:6px;overflow:hidden}
+  .file-card .fbar>div{height:100%;background:var(--accent);width:0%}
+  .composer{padding:12px 16px 16px;background:var(--bg3)}
+  .share-panel{display:none;background:var(--bg2);border:1px solid #232428;border-radius:10px;padding:12px;margin-bottom:12px}
+  .share-panel.show{display:block}
+  .share-panel .grid{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end}
+  #upload-bar{display:none;background:var(--bg2);border:1px solid #232428;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:13px}
+  #upload-bar.show{display:block}
+  #upload-bar .bar{height:8px;background:var(--bg);border-radius:5px;overflow:hidden;margin-top:7px}
+  #upload-bar .bar>div{height:100%;background:var(--green);width:0%}
+  .composer .row{display:flex;gap:10px;align-items:flex-end}
+  .composer textarea{resize:none;min-height:44px;max-height:140px}
+  .callbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .callbar .icon-btn{font-size:15px}
+  .callbar .lbl{align-self:center;color:var(--muted);font-size:13px;margin-right:2px}
+  .drop-hint{border:2px dashed transparent;border-radius:10px}
+  body.dragging .drop-hint{border-color:var(--accent)}
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;z-index:50}
+  .modal-bg.show{display:flex}
+  .modal{background:var(--bg2);border-radius:14px;padding:22px;width:min(420px,92vw);border:1px solid #232428}
+  .modal h3{margin:0 0 6px}
+  .modal .row{margin-top:14px;display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+  .profile-head{display:flex;gap:14px;align-items:center}
+  .profile-head .avatar{width:64px;height:64px;flex-basis:64px;font-size:26px}
+  .kv{color:var(--muted);font-size:13px;margin-top:10px;line-height:1.7}
+  .kv b{color:var(--text)}
+  #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#111214;color:#fff;padding:10px 18px;border-radius:10px;font-size:14px;display:none;z-index:99;box-shadow:0 8px 24px rgba(0,0,0,.5);max-width:90vw}
+  #toast.show{display:block}
+  .small-note{color:var(--muted);font-size:12px;margin-top:6px}
+  @media (max-width:820px){ aside.sidebar{width:190px;flex-basis:190px} .tile{width:46vw} }
+</style>
+</head>
+<body>
+
+<!-- ===================== ЭКРАН ВХОДА ===================== -->
+<div id="screen-auth" class="hidden">
+  <div class="auth-wrap">
+    <div class="logo">
+      <h1>KYPBA<span class="accent">cord</span></h1>
+      <p>Приватные аудио- и видеозвонки, демонстрация экрана и чат — только между вашими устройствами, без сторонних серверов.</p>
+    </div>
+    <div class="auth-cards">
+      <div class="card">
+        <h2 id="host-title">Создать хост</h2>
+        <p class="hint" id="host-hint">На этом устройстве будет чат: история и файлы хранятся в указанной папке. В чате — до 4 участников.</p>
+        <div id="host-create-fields">
+          <label>Ваше имя (отображается в чате)</label>
+          <input id="hc-name" placeholder="Например: Хозяин" autocomplete="off">
+          <label>Логин хоста</label>
+          <input id="hc-login" placeholder="Логин для подключения других" autocomplete="off">
+          <label>Пароль хоста (не короче 8 символов)</label>
+          <input id="hc-password" type="password" placeholder="Пароль нужно будет вводить на других устройствах">
+          <label>Папка для хранения чата и файлов</label>
+          <input id="hc-datadir" placeholder="Оставьте пустым — папка по умолчанию">
+          <label>Порт хоста</label>
+          <input id="hc-port" type="number" value="4777" min="1024" max="65535">
+          <div class="row"><button class="btn" id="btn-host-create" style="width:100%">Создать хост и запустить</button></div>
+        </div>
+        <div id="host-login-fields" class="hidden">
+          <p class="hint">Хост на этом устройстве уже создан. Введите его пароль, чтобы запустить чат.</p>
+          <label>Пароль хоста</label>
+          <input id="hl-password" type="password" placeholder="Пароль хоста">
+          <label>Папка данных</label>
+          <input id="hl-datadir" placeholder="Оставьте пустым — папка по умолчанию">
+          <div class="row"><button class="btn" id="btn-host-login" style="width:100%">Войти как хост</button></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Подключиться к хосту</h2>
+        <p class="hint">На другом устройстве запущен KYPBAcord в режиме хоста. Введите его адрес, логин и пароль. Хост подтвердит подключение, после этого сопряжение будет автоматическим.</p>
+        <div id="saved-pairing" class="pair-banner hidden"></div>
+        <div class="row"><button class="btn secondary hidden" id="btn-reconnect" style="width:100%">Подключиться автоматически (сохранённое сопряжение)</button></div>
+        <label>Адрес хоста</label>
+        <input id="cc-addr" placeholder="192.168.1.10:4777" autocomplete="off">
+        <label>Логин хоста</label>
+        <input id="cc-login" placeholder="Логин хоста" autocomplete="off">
+        <label>Пароль хоста</label>
+        <input id="cc-password" type="password">
+        <label>Ваше имя в чате</label>
+        <input id="cc-name" placeholder="Как вас будут видеть участники" autocomplete="off">
+        <div class="row"><button class="btn" id="btn-connect" style="width:100%">Подключиться</button></div>
+      </div>
+    </div>
+    <div id="auth-error" class="auth-error hidden"></div>
+    <p class="small-note" style="text-align:center;margin-top:16px">KYPBAcord 0.0.1 · шифрование ChaCha20-Poly1305 + X25519 · данные хранятся только на устройстве хоста</p>
+  </div>
+</div>
+
+<!-- ===================== ОСНОВНОЙ ЭКРАН ===================== -->
+<div id="screen-app" class="hidden">
+  <header class="topbar">
+    <div class="room">KYPBA<span class="accent">cord</span></div>
+    <span class="status-badge" id="conn-badge">не подключено</span>
+    <span class="status-badge" id="members-count"></span>
+    <div class="spacer"></div>
+    <button class="icon-btn" id="btn-settings" title="Настройки">⚙ Настройки</button>
+    <button class="icon-btn" id="btn-disconnect" title="Отключиться от чата">⏻ Отключиться</button>
+  </header>
+  <main>
+    <aside class="sidebar">
+      <h3 id="members-title">Участники</h3>
+      <div id="pending-box"></div>
+      <div id="members"></div>
+    </aside>
+    <section class="chat-col drop-hint" id="chat-col">
+      <div id="video-area"></div>
+      <div id="messages"></div>
+      <div class="composer">
+        <div class="callbar">
+          <span class="lbl">Звонок:</span>
+          <button class="icon-btn" id="btn-audio" title="Включить микрофон и аудио">🎙 Микрофон</button>
+          <button class="icon-btn" id="btn-camera" title="Включить камеру">📹 Камера</button>
+          <button class="icon-btn" id="btn-screen-toggle" title="Настройки демонстрации экрана">🖥 Экран</button>
+          <span class="lbl" id="call-hint"></span>
+        </div>
+        <div class="share-panel" id="share-panel">
+          <div class="grid">
+            <div>
+              <label>Разрешение трансляции</label>
+              <select id="sel-res">
+                <option value="854x480">480p (854×480)</option>
+                <option value="1280x720" selected>720p (1280×720)</option>
+                <option value="1920x1080">1080p (1920×1080)</option>
+                <option value="2560x1440">1440p (2560×1440)</option>
+                <option value="3840x2160">4K (3840×2160)</option>
+              </select>
+            </div>
+            <div>
+              <label>Частота кадров</label>
+              <select id="sel-fps">
+                <option value="30" selected>30 кадров/с</option>
+                <option value="60">60 кадров/с</option>
+              </select>
+            </div>
+            <button class="btn" id="btn-screen-start">Начать демонстрацию</button>
+          </div>
+          <p class="small-note">Нажмите «Начать демонстрацию» — браузер предложит показать <b>весь экран</b> или <b>отдельное окно приложения</b>. Трансляция шифруется (WebRTC) и видна только участникам этого чата.</p>
+        </div>
+        <div id="upload-bar">
+          <span id="upload-label">Загрузка файла…</span>
+          <div class="bar"><div id="upload-fill"></div></div>
+        </div>
+        <div class="row">
+          <button class="icon-btn" id="btn-attach" title="Прикрепить файл (до 500 МБ)">📎</button>
+          <input type="file" id="file-input" class="hidden">
+          <textarea id="chat-input" rows="1" placeholder="Сообщение… (Enter — отправить, Shift+Enter — новая строка)"></textarea>
+          <button class="btn" id="btn-send">Отправить</button>
+        </div>
+        <p class="small-note" id="storage-note"></p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- модалка профиля -->
+<div class="modal-bg" id="profile-modal">
+  <div class="modal">
+    <div class="profile-head">
+      <div class="avatar" id="pf-avatar">?</div>
+      <div>
+        <h3 id="pf-name" style="margin:0">Участник</h3>
+        <div id="pf-sub" style="color:var(--muted);font-size:13px"></div>
+      </div>
+    </div>
+    <div class="kv" id="pf-kv"></div>
+    <div class="row">
+      <button class="btn secondary" id="pf-close">Закрыть</button>
+      <button class="btn danger hidden" id="pf-action"></button>
+    </div>
+  </div>
+</div>
+
+<!-- модалка настроек -->
+<div class="modal-bg" id="settings-modal">
+  <div class="modal">
+    <h3>Настройки</h3>
+    <label>Ваше имя в чате</label>
+    <input id="set-name">
+    <div id="host-settings-fields">
+      <label>Папка хранения данных хоста (чат и файлы)</label>
+      <input id="set-datadir">
+      <label>Порт хоста (при применении хост перезапустится)</label>
+      <input id="set-port" type="number" min="1024" max="65535">
+      <p class="small-note">После смены папки/порта хост перезапустится с новыми параметрами, история подгрузится из новой папки. Подключённым участникам понадобится переподключиться.</p>
+    </div>
+    <div class="row">
+      <button class="btn secondary" id="set-close">Отмена</button>
+      <button class="btn" id="set-save">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+const TOKEN = document.querySelector('meta[name="kypbacord-token"]').content;
+const MAX_FILE = 500 * 1024 * 1024;
+const $ = id => document.getElementById(id);
+let S = null;                 // /api/state
+let renderedIds = new Set();
+let fileReady = new Set();    // fid, готовые к скачиванию (хост всегда готов)
+let downloading = new Map();  // fid -> {received,size}
+let uploadState = null;       // {fid,name,size,sent}
+let profileFp = null;
+
+function toast(msg, ms=3200){
+  const t=$("toast"); t.textContent=msg; t.classList.add("show");
+  clearTimeout(t._tm); t._tm=setTimeout(()=>t.classList.remove("show"), ms);
+}
+async function api(path, body){
+  const r = await fetch(path, {method: body===undefined?"GET":"POST",
+    headers:{"X-Kypbacord-Token":TOKEN, "Content-Type":"application/json"},
+    body: body===undefined?undefined:JSON.stringify(body)});
+  let j={}; try{ j=await r.json(); }catch(e){}
+  if(r.status>=400 && j.error) throw new Error(j.error);
+  return j;
+}
+function esc(s){ return String(s??"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function fmtTime(ts){ try{ return new Date(ts).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}); }catch(e){ return ""; } }
+function fmtSize(n){ if(n<1024) return n+" Б"; if(n<1024*1024) return (n/1024).toFixed(1)+" КБ"; if(n<1024**3) return (n/1024**2).toFixed(1)+" МБ"; return (n/1024**3).toFixed(2)+" ГБ"; }
+function colorFor(key){ let h=0; for(const c of String(key)) h=(h*31 + c.charCodeAt(0))>>>0; const hues=[210,145,265,20,175,330,45,110]; return `hsl(${hues[h%hues.length]} 55% 45%)`; }
+function initials(name){ const n=(name||"?").trim(); return n.slice(0,1).toUpperCase() || "?"; }
+function meFp(){ return S && S.me ? S.me.fp : ""; }
+function isHostMode(){ return S && S.mode==="host"; }
+function participantByFp(fp){ return (S?.participants||[]).find(p=>p.fp===fp); }
+
+/* ================= состояние / экраны ================= */
+async function refreshState(){
+  try{ S = await api("/api/state"); }catch(e){ return; }
+  const off = !S || S.mode==="off";
+  $("screen-auth").classList.toggle("hidden", !off);
+  $("screen-app").classList.toggle("hidden", off);
+  if(off){
+    showAuthError(S?.last_error || "");
+    $("host-create-fields").classList.toggle("hidden", !!S?.has_host_config);
+    $("host-login-fields").classList.toggle("hidden", !S?.has_host_config);
+    $("host-title").textContent = S?.has_host_config ? "Запустить хост" : "Создать хост";
+    const saved = $("saved-pairing"), rec = $("btn-reconnect");
+    if(S?.has_saved_pairing){
+      saved.classList.remove("hidden");
+      saved.textContent = "✓ Сохранено сопряжение с хостом " + (S.saved_host||"") + " (логин: " + (S.saved_login||"") + "). При запуске приложения здесь вторая сторона тоже включена — подключение произойдёт автоматически.";
+      rec.classList.remove("hidden");
+      if(!$("cc-addr").value) $("cc-addr").value = S.saved_host||"";
+      if(!$("cc-login").value) $("cc-login").value = S.saved_login||"";
+    } else { saved.classList.add("hidden"); rec.classList.add("hidden"); }
+    stopAllMedia(); closeAllPcs();
+    return;
+  }
+  renderParticipants();
+  // бейдж статуса
+  const badge=$("conn-badge");
+  const map={online:["в сети","online"],pending:["ожидание подтверждения хоста…","pending"],connecting:["подключение…","pending"],error:["ошибка подключения","error"],off:["не подключено",""]};
+  const [txt,cls]=map[S.status]||[S.status||"",""];
+  badge.textContent=txt; badge.className="status-badge "+cls;
+  $("members-count").textContent = "Участников: " + (S.participants||[]).filter(p=>p.online).length + " / " + (S.max_participants||4);
+  $("storage-note").textContent = isHostMode()
+    ? "Файлы и история чата хранятся на этом устройстве в папке: " + (S.data_dir||"")
+    : "Файлы хранятся на хосте; скачанные — в папке загрузок этого устройства.";
+  if(S.status==="error" && S.last_error) toast(S.last_error, 5000);
+  maybeAutoConnectPeers();
+}
+function showAuthError(msg){
+  const el=$("auth-error");
+  if(msg){ el.textContent=msg; el.classList.remove("hidden"); } else el.classList.add("hidden");
+}
+
+async function loadHistory(){
+  try{
+    const h = await api("/api/history");
+    renderHistory(h.messages||[], h.files||[]);
+  }catch(e){}
+}
+
+/* ================= участники ================= */
+function renderParticipants(){
+  const box=$("members"); box.innerHTML="";
+  const parts = S.participants||[];
+  $("members-title").textContent = "Участники — " + parts.filter(p=>p.online).length + " в сети";
+  for(const p of parts){
+    const d=document.createElement("div");
+    d.className="member"+(p.online?"":" offline");
+    const badges=[];
+    if(p.audio) badges.push("🎙");
+    if(p.video) badges.push("📹");
+    if(p.screen) badges.push("🖥");
+    const pairedLine = p.paired
+      ? (p.online ? `<div class="sub">сопряжено</div>` : `<div class="sub off">сопряжено · не в сети</div>`)
+      : `<div class="sub off">${p.online?"подключён":"не в сети"}</div>`;
+    d.innerHTML = `
+      <div class="avatar" style="background:${colorFor(p.fp||p.name)}">${esc(initials(p.name))}
+        <span class="dot ${p.online?"":"off"}"></span></div>
+      <div class="meta">
+        <div class="name">${esc(p.name)}${p.is_host?'<span class="host-tag">ХОСТ</span>':''}</div>
+        ${pairedLine}
+      </div>
+      <div class="badges" title="В звонке / трансляции">${badges.join(" ")}</div>`;
+    d.onclick=()=>openProfile(p.fp);
+    box.appendChild(d);
+  }
+  // запросы на одобрение (только хост)
+  const pend=$("pending-box"); pend.innerHTML="";
+  for(const req of (S.pending||[])){
+    const c=document.createElement("div"); c.className="pending-card";
+    c.innerHTML=`<div class="t">Новое устройство: ${esc(req.name)}</div>
+      <div class="s">Запрос на сопряжение · адрес ${esc(req.addr)}</div>
+      <div class="row">
+        <button class="btn small" data-act="approve">Принять и сопрячь</button>
+        <button class="btn small danger" data-act="reject">Отклонить</button>
+      </div>`;
+    c.querySelector("[data-act=approve]").onclick=async()=>{
+      try{ await api("/api/approve",{fp:req.fp}); toast("Устройство «"+req.name+"» сопряжено"); }
+      catch(e){ toast(e.message); }
+      refreshState();
+    };
+    c.querySelector("[data-act=reject]").onclick=async()=>{
+      try{ await api("/api/reject",{fp:req.fp}); toast("Подключение отклонено"); }
+      catch(e){ toast(e.message); }
+      refreshState();
+    };
+    pend.appendChild(c);
+  }
+}
+
+/* ================= профиль участника ================= */
+function openProfile(fp){
+  const p=participantByFp(fp); if(!p) return;
+  profileFp=fp;
+  $("pf-avatar").textContent=initials(p.name);
+  $("pf-avatar").style.background=colorFor(p.fp||p.name);
+  $("pf-name").textContent=p.name;
+  $("pf-sub").textContent = p.is_host ? "Хост чата" : "Участник чата";
+  const media=[];
+  if(p.audio) media.push("аудиозвонок");
+  if(p.video) media.push("видеозвонок");
+  if(p.screen) media.push("демонстрация экрана"+(p.screen_label?": "+p.screen_label:""));
+  $("pf-kv").innerHTML =
+    `Статус: <b>${p.online?"в сети":"не в сети"}</b><br>`+
+    `Сопряжение: <b>${p.paired?"сопряжено":"нет"}</b><br>`+
+    (p.online?`Сейчас: <b>${media.length?esc(media.join(", ")):"не в звонке"}</b><br>`:"")+
+    `Код устройства: <b>${esc((p.fp||"").slice(0,8))}</b>`;
+  const btn=$("pf-action"); btn.classList.add("hidden"); btn.onclick=null;
+  if(fp===meFp()){
+    if(isHostMode()){
+      btn.textContent="Остановить хост"; btn.classList.remove("hidden");
+      btn.onclick=async()=>{ if(confirm("Остановить хост? Участники будут отключены.")){ $("profile-modal").classList.remove("show"); await api("/api/host/stop",{}); refreshState(); } };
+    } else {
+      btn.textContent="Отключиться"; btn.classList.remove("hidden");
+      btn.onclick=async()=>{ if(confirm("Разорвать сопряжение с хостом? Потребуется повторное подтверждение хоста.")){ $("profile-modal").classList.remove("show"); await api("/api/unpair_self",{}); refreshState(); } };
+    }
+  } else if(isHostMode()){
+    btn.textContent="Отключить"; btn.classList.remove("hidden");
+    btn.onclick=async()=>{ if(confirm("Отключить «"+p.name+"» и разорвать сопряжение? Устройство сможет подключиться только после вашего подтверждения.")){ $("profile-modal").classList.remove("show"); await api("/api/kick",{fp}); toast("Участник отключён"); refreshState(); } };
+  }
+  $("profile-modal").classList.add("show");
+}
+$("pf-close").onclick=()=>$("profile-modal").classList.remove("show");
+$("profile-modal").addEventListener("click",e=>{ if(e.target.id==="profile-modal") $("profile-modal").classList.remove("show"); });
+
+/* ================= сообщения ================= */
+function scrollMessages(){ const m=$("messages"); m.scrollTop=m.scrollHeight; }
+function renderHistory(messages, files){
+  $("messages").innerHTML=""; renderedIds=new Set();
+  const byFid={}; for(const f of (files||[])) byFid[f.fid]=f;
+  for(const m of messages) appendMsg(m, byFid[m.fid], true);
+  scrollMessages();
+}
+function appendMsg(m, fileMeta, silent){
+  if(!m || !m.id) return;
+  if(renderedIds.has(m.id)) return;
+  renderedIds.add(m.id);
+  const wrap=document.createElement("div");
+  if(m.kind==="system"){
+    wrap.className="msg system";
+    wrap.innerHTML=`<div class="text">${esc(m.text||"")}</div>`;
+    $("messages").appendChild(wrap);
+    if(!silent) scrollMessages();
+    return;
+  }
+  const mine = m.from_fp===meFp();
+  wrap.className="msg"+(mine?" self":"");
+  const meta = fileMeta || (m.fid?{fid:m.fid,name:m.name,size:m.size,sha256:m.sha256}:null);
+  let inner=`<div class="avatar" style="background:${colorFor(m.from_fp||m.from)}">${esc(initials(m.from))}</div>
+    <div class="body"><div class="head"><span class="who">${esc(m.from||"")}</span><span class="when">${fmtTime(m.ts)}</span></div>`;
+  if(m.kind==="file" && meta){
+    inner+=`<div class="file-card" id="fc-${m.fid}">
+      <div class="fic">📎</div>
+      <div style="flex:1;min-width:0">
+        <div class="fname">${esc(meta.name)}</div>
+        <div class="fmeta">${fmtSize(meta.size||0)} · хранится на хосте</div>
+        <div class="fbar hidden" id="fb-${m.fid}"><div></div></div>
+      </div>
+      <button class="btn small secondary" data-dl>Скачать</button>
+    </div>`;
+  } else {
+    inner+=`<div class="text">${esc(m.text||"")}</div>`;
+  }
+  inner+=`</div>`;
+  wrap.innerHTML=inner;
+  const box=$("messages"); box.appendChild(wrap);
+  if(m.kind==="file" && meta){
+    const btn=wrap.querySelector("[data-dl]");
+    btn.onclick=()=>downloadFile(meta, btn);
+    if(isHostMode() || fileReady.has(meta.fid)) markReady(meta.fid);
+  }
+  if(!silent) scrollMessages();
+}
+function markReady(fid){
+  fileReady.add(fid);
+  const card=document.getElementById("fc-"+fid);
+  if(card){ const b=card.querySelector("[data-dl]"); if(b) b.textContent="Скачать"; const bar=document.getElementById("fb-"+fid); if(bar) bar.classList.add("hidden"); }
+}
+async function downloadFile(meta, btn){
+  const fid=meta.fid;
+  if(!isHostMode() && !fileReady.has(fid)){
+    btn.disabled=true; btn.textContent="Загрузка…";
+    const bar=document.getElementById("fb-"+fid); if(bar) bar.classList.remove("hidden");
+    try{
+      await api("/api/file/fetch",{fid:meta.fid,name:meta.name,size:meta.size,sha256:meta.sha256||""});
+      downloading.set(fid,{received:0,size:meta.size||0});
+      toast("Скачивание с хоста…");
+    }catch(e){ toast("Ошибка: "+e.message); btn.disabled=false; btn.textContent="Скачать"; }
+    return;
+  }
+  // готовый файл: забираем потоком и сохраняем
+  btn.disabled=true; btn.textContent="Скачивание…";
+  try{
+    const r=await fetch("/api/file/"+fid,{headers:{"X-Kypbacord-Token":TOKEN}});
+    if(!r.ok) throw new Error("файл недоступен");
+    const blob=await r.blob();
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(blob); a.download=meta.name||"file"; a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+  }catch(e){ toast("Не удалось скачать файл: "+e.message); }
+  btn.disabled=false; btn.textContent="Скачать";
+}
+
+/* ================= отправка сообщений и файлов ================= */
+async function sendChat(){
+  const ta=$("chat-input"); const text=ta.value.trim();
+  if(!text) return;
+  ta.value="";
+  try{ await api("/api/chat",{text}); }
+  catch(e){ toast(e.message); ta.value=text; }
+}
+$("btn-send").onclick=sendChat;
+$("chat-input").addEventListener("keydown",e=>{
+  if(e.key==="Enter" && !e.shiftKey){ e.preventDefault(); sendChat(); }
+});
+$("btn-attach").onclick=()=>$("file-input").click();
+$("file-input").addEventListener("change",e=>{ if(e.target.files[0]) uploadFile(e.target.files[0]); e.target.value=""; });
+const chatCol=$("chat-col");
+["dragenter","dragover"].forEach(ev=>chatCol.addEventListener(ev,e=>{ e.preventDefault(); document.body.classList.add("dragging"); }));
+["dragleave","drop"].forEach(ev=>chatCol.addEventListener(ev,e=>{ e.preventDefault(); document.body.classList.remove("dragging"); }));
+chatCol.addEventListener("drop",e=>{ const f=e.dataTransfer.files?.[0]; if(f) uploadFile(f); });
+
+async function uploadFile(file){
+  if(uploadState){ toast("Дождитесь окончания предыдущей загрузки"); return; }
+  if(file.size>MAX_FILE){ toast("Файл больше 500 МБ — такой файл прикрепить нельзя"); return; }
+  const bar=$("upload-bar"); bar.classList.add("show");
+  $("upload-label").textContent=`Загрузка «${file.name}» (${fmtSize(file.size)})…`;
+  $("upload-fill").style.width="0%";
+  let fid;
+  try{
+    const r=await api("/api/file/start",{name:file.name,size:file.size});
+    fid=r.fid;
+    uploadState={fid,name:file.name,size:file.size,sent:0};
+    const CH=256*1024;
+    for(let off=0; off<file.size; off+=CH){
+      const part=file.slice(off, off+CH);
+      const buf=await part.arrayBuffer();
+      const b64=b64encode(new Uint8Array(buf));
+      await api("/api/file/chunk",{fid,data:b64});
+      uploadState.sent=off+part.size;
+      const pct=file.size?Math.round(uploadState.sent/file.size*100):100;
+      $("upload-fill").style.width=pct+"%";
+      $("upload-label").textContent=`Загрузка «${file.name}» — ${pct}% (${fmtSize(uploadState.sent)} из ${fmtSize(file.size)})`;
+    }
+    await api("/api/file/finish",{fid});
+    $("upload-label").textContent=`«${file.name}» загружен на хост`;
+    setTimeout(()=>{ bar.classList.remove("show"); }, 1800);
+  }catch(e){
+    $("upload-label").textContent="Ошибка загрузки: "+e.message;
+    toast("Ошибка загрузки файла: "+e.message, 5000);
+    setTimeout(()=>{ bar.classList.remove("show"); }, 3000);
+  }finally{ uploadState=null; }
+}
+function b64encode(bytes){
+  let s=""; const step=0x8000;
+  for(let i=0;i<bytes.length;i+=step) s+=String.fromCharCode.apply(null, bytes.subarray(i,i+step));
+  return btoa(s);
+}
+
+/* ================= звонки: аудио / видео / экран (WebRTC) ================= */
+const pcs=new Map(); // fp -> {pc, sent:Set, iceQueue:[], }
+let localTracks=[];  // [{track, stream}]
+let myAudioStream=null, myVideoStream=null, myScreenStream=null;
+let callState={audio:false,video:false,screen:false,label:""};
+
+function ensurePc(fp){
+  if(pcs.has(fp)) return pcs.get(fp);
+  const pc=new RTCPeerConnection({iceServers:[]});
+  const rec={pc, sent:new Set(), iceQueue:[], remoteSet:false};
+  pc.onicecandidate=e=>{ if(e.candidate) sendSignal(fp,"ice",{candidate:e.candidate.toJSON()}); };
+  pc.ontrack=e=>{
+    const p=participantByFp(fp);
+    if(e.track.kind==="video") addVideoTile(fp, e.track, e.streams[0], p);
+    else { const a=document.createElement("audio"); a.autoplay=true; a.srcObject=e.streams[0]; document.body.appendChild(a); a._kypbAudioFor=fp; }
+  };
+  pc.onconnectionstatechange=()=>{
+    if(pc.connectionState==="failed"||pc.connectionState==="closed"){
+      removeTiles(fp); pcs.delete(fp);
+    }
+  };
+  pcs.set(fp,rec);
+  return rec;
+}
+async function sendSignal(to,kind,payload){
+  try{ await api("/api/signal",{to,kind,payload}); }catch(e){ /* участник мог выйти */ }
+}
+async function renegotiate(fp){
+  const rec=ensurePc(fp); const pc=rec.pc;
+  let need=false;
+  for(const lt of localTracks){
+    if(!rec.sent.has(lt.track.id)){
+      pc.addTrack(lt.track, lt.stream);
+      rec.sent.add(lt.track.id);
+      need=true;
+    }
+  }
+  if(need){
+    const offer=await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await sendSignal(fp,"offer",{sdp:pc.localDescription.toJSON()});
+  }
+}
+async function renegotiateAll(){
+  for(const p of (S?.participants||[])){
+    if(p.fp===meFp()||!p.online) continue;
+    if(localTracks.length) await renegotiate(p.fp).catch(()=>{});
+  }
+}
+function maybeAutoConnectPeers(){
+  // если я уже в эфире или участник в эфире — соединение поднимется при смене треков;
+  // здесь только чистим соединения ушедших
+  if(!S) return;
+  const online=new Set((S.participants||[]).filter(p=>p.online).map(p=>p.fp));
+  for(const fp of [...pcs.keys()]){
+    if(!online.has(fp)){ try{pcs.get(fp).pc.close();}catch(e){} pcs.delete(fp); removeTiles(fp); }
+  }
+}
+async function handleSignal(ev){
+  const from=ev.from_fp; if(!from||from===meFp()) return;
+  const rec=ensurePc(from); const pc=rec.pc;
+  try{
+    if(ev.kind==="offer"){
+      await pc.setRemoteDescription(ev.payload.sdp);
+      rec.remoteSet=true;
+      for(const c of rec.iceQueue.splice(0)) { try{ await pc.addIceCandidate(c); }catch(e){} }
+      const ans=await pc.createAnswer();
+      await pc.setLocalDescription(ans);
+      await sendSignal(from,"answer",{sdp:pc.localDescription.toJSON()});
+    } else if(ev.kind==="answer"){
+      await pc.setRemoteDescription(ev.payload.sdp);
+      rec.remoteSet=true;
+      for(const c of rec.iceQueue.splice(0)) { try{ await pc.addIceCandidate(c); }catch(e){} }
+    } else if(ev.kind==="ice"){
+      const cand=ev.payload.candidate;
+      if(rec.remoteSet) await pc.addIceCandidate(cand);
+      else rec.iceQueue.push(cand);
+    }
+  }catch(e){ console.warn("signal",e); }
+  // зеркально предлагаем свои треки, если они появились
+  if(localTracks.length) renegotiate(from).catch(()=>{});
+}
+function closeAllPcs(){
+  for(const [fp,rec] of pcs){ try{rec.pc.close();}catch(e){} }
+  pcs.clear(); removeAllTiles();
+  document.querySelectorAll("audio").forEach(a=>{ if(a._kypbAudioFor) a.remove(); });
+}
+function stopAllMedia(){
+  for(const lt of localTracks){ try{lt.track.stop();}catch(e){} }
+  localTracks=[]; myAudioStream=myVideoStream=myScreenStream=null;
+  callState={audio:false,video:false,screen:false,label:""};
+  updateCallButtons();
+}
+async function announceCall(){
+  try{ await api("/api/call_state",{audio:callState.audio,video:callState.video,screen:callState.screen,label:callState.label}); }catch(e){}
+}
+function setTracks(stream, kind){
+  // заменить треки вида kind на треки stream
+  localTracks=localTracks.filter(lt=>{
+    if(stream && stream.getTracks().includes(lt.track)) return true;
+    if(lt.track.kind===kind && (!stream || !stream.getTracks().includes(lt.track))){ try{lt.track.stop();}catch(e){} return false; }
+    return true;
+  });
+  if(stream) for(const t of stream.getTracks()) if(!localTracks.some(x=>x.track===t)) localTracks.push({track:t,stream});
+}
+async function toggleAudio(){
+  const btn=$("btn-audio");
+  try{
+    if(!callState.audio){
+      myAudioStream=await navigator.mediaDevices.getUserMedia({audio:true});
+      setTracks(myAudioStream,"audio");
+      callState.audio=true; btn.classList.add("active");
+      toast("Микрофон включён");
+    } else {
+      myAudioStream?.getTracks().forEach(t=>t.stop()); myAudioStream=null;
+      localTracks=localTracks.filter(x=>x.track.kind!=="audio");
+      callState.audio=false; btn.classList.remove("active");
+    }
+    await announceCall(); await renegotiateAll(); updateCallButtons();
+  }catch(e){ toast("Не удалось получить доступ к микрофону: "+e.message,5000); }
+}
+async function toggleCamera(){
+  const btn=$("btn-camera");
+  try{
+    if(!callState.video){
+      myVideoStream=await navigator.mediaDevices.getUserMedia({video:true});
+      setTracks(myVideoStream,"video");
+      addVideoTile(meFp(), myVideoStream.getVideoTracks()[0], myVideoStream, participantByFp(meFp()), true);
+      callState.video=true; btn.classList.add("active");
+      toast("Камера включена");
+    } else {
+      myVideoStream?.getTracks().forEach(t=>t.stop()); myVideoStream=null;
+      localTracks=localTracks.filter(x=>!(x.track.kind==="video" && !x.track.label?.includes("screen")));
+      removeTiles(meFp(), "camera");
+      callState.video=false; btn.classList.remove("active");
+    }
+    await announceCall(); await renegotiateAll(); updateCallButtons();
+  }catch(e){ toast("Не удалось включить камеру: "+e.message,5000); }
+}
+$("btn-screen-toggle").onclick=()=>{
+  $("share-panel").classList.toggle("show");
+};
+async function startScreen(){
+  const [res,fpsStr]=$("sel-res").value.split("x");
+  const fps=parseInt(fpsStr||$("sel-fps").value,10)||30;
+  const W=parseInt(res,10), H=parseInt($("sel-res").value.split("x")[1],10);
+  const useFps=parseInt($("sel-fps").value,10);
+  const resLabel=$("sel-res").selectedOptions[0].textContent;
+  try{
+    try{
+      myScreenStream=await navigator.mediaDevices.getDisplayMedia({
+        video:{width:{ideal:W},height:{ideal:H},frameRate:{ideal:useFps,max:useFps}},
+        audio:true
+      });
+    }catch(e1){
+      myScreenStream=await navigator.mediaDevices.getDisplayMedia({
+        video:{width:{ideal:W},height:{ideal:H},frameRate:{ideal:useFps,max:useFps}}
+      });
+    }
+  }catch(e){ toast("Демонстрация отменена или недоступна: "+e.message,5000); return; }
+  for(const t of myScreenStream.getVideoTracks()){
+    localTracks.push({track:t,stream:myScreenStream});
+    t.onended=()=>stopScreen();
+  }
+  for(const t of myScreenStream.getAudioTracks()) localTracks.push({track:t,stream:myScreenStream});
+  const vt=myScreenStream.getVideoTracks()[0];
+  const label=(vt?.label||"Экран")+" · "+resLabel+" · "+useFps+" к/с";
+  addVideoTile(meFp(), vt, myScreenStream, participantByFp(meFp()), true, true);
+  callState.screen=true; callState.label=label;
+  $("btn-screen-start").textContent="Остановить демонстрацию";
+  $("btn-screen-toggle").classList.add("active");
+  await announceCall(); await renegotiateAll(); updateCallButtons();
+  toast("Демонстрация экрана началась");
+}
+async function stopScreen(){
+  if(myScreenStream) myScreenStream.getTracks().forEach(t=>{ try{t.stop();}catch(e){} });
+  localTracks=localTracks.filter(x=>!myScreenStream || !myScreenStream.getTracks().includes(x.track));
+  myScreenStream=null;
+  removeTiles(meFp(),"screen");
+  callState.screen=false; callState.label="";
+  $("btn-screen-start").textContent="Начать демонстрацию";
+  $("btn-screen-toggle").classList.remove("active");
+  await announceCall(); updateCallButtons();
+}
+$("btn-screen-start").onclick=()=>{ callState.screen?stopScreen():startScreen(); };
+function updateCallButtons(){
+  $("btn-audio").classList.toggle("active",callState.audio);
+  $("btn-camera").classList.toggle("active",callState.video);
+  $("btn-screen-toggle").classList.toggle("active",callState.screen);
+  const inCall=(S?.participants||[]).some(p=>p.fp!==meFp()&&(p.audio||p.video||p.screen));
+  $("call-hint").textContent = callState.audio||callState.video||callState.screen ? "Вы в эфире" : (inCall?"В эфире другой участник — включите микрофон, чтобы присоединиться":"");
+}
+$("btn-audio").onclick=toggleAudio;
+$("btn-camera").onclick=toggleCamera;
+
+/* плитки видео */
+function addVideoTile(fp, track, stream, participant, isSelf=false, isScreen=false){
+  if(!track) return;
+  removeTiles(fp, isScreen?"screen":"camera", track.id);
+  const area=$("video-area"); area.classList.add("show");
+  const tile=document.createElement("div");
+  tile.className="tile"+(isScreen?" screen":"");
+  tile.dataset.fp=fp; tile.dataset.track=track.id; tile.dataset.kind=isScreen?"screen":"camera";
+  const v=document.createElement("video");
+  v.autoplay=true; v.playsInline=true; v.muted=isSelf;
+  v.srcObject=new MediaStream([track]);
+  const name=participant?.name||(isSelf?(S?.me?.name||"Вы"):"Участник");
+  const lbl=document.createElement("div"); lbl.className="tlabel";
+  lbl.textContent=name+(isScreen?" · экран":"")+(isSelf?" (вы)":"");
+  tile.appendChild(v); tile.appendChild(lbl);
+  track.addEventListener("ended",()=>removeTiles(fp, tile.dataset.kind, track.id));
+  area.appendChild(tile);
+}
+function removeTiles(fp, kind, trackId){
+  document.querySelectorAll(".tile").forEach(t=>{
+    if(t.dataset.fp!==fp) return;
+    if(trackId && t.dataset.track!==trackId) return;
+    if(kind && t.dataset.kind!==kind && !trackId) return;
+    t.remove();
+  });
+  if(!document.querySelectorAll(".tile").length) $("video-area").classList.remove("show");
+}
+function removeAllTiles(){ document.querySelectorAll(".tile").forEach(t=>t.remove()); $("video-area").classList.remove("show"); }
+
+/* ================= экран входа: действия ================= */
+function authErr(msg){ showAuthError(msg); }
+$("btn-host-create").onclick=async()=>{
+  const body={ name:$("hc-name").value.trim(), login:$("hc-login").value.trim(),
+    password:$("hc-password").value, data_dir:$("hc-datadir").value.trim(),
+    port:parseInt($("hc-port").value,10)||4777 };
+  localStorage.setItem("kb_datadir", body.data_dir);
+  try{ await api("/api/host/create",body); enteredApp(); }
+  catch(e){ authErr(e.message); }
+};
+$("btn-host-login").onclick=async()=>{
+  const body={ password:$("hl-password").value, data_dir:$("hl-datadir").value.trim() };
+  localStorage.setItem("kb_datadir", body.data_dir);
+  try{ await api("/api/host/login",body); enteredApp(); }
+  catch(e){ authErr(e.message); }
+};
+$("btn-connect").onclick=async()=>{
+  const body={ addr:$("cc-addr").value.trim(), login:$("cc-login").value.trim(),
+    password:$("cc-password").value, name:$("cc-name").value.trim() };
+  if(!body.addr||!body.login||!body.password||!body.name){ authErr("Заполните все поля: адрес, логин и пароль хоста и ваше имя"); return; }
+  try{ await api("/api/connect",body); enteredApp(); }
+  catch(e){ authErr(e.message); }
+};
+$("btn-reconnect").onclick=async()=>{
+  try{ await api("/api/reconnect",{}); enteredApp(); }
+  catch(e){ authErr(e.message); }
+};
+async function enteredApp(){
+  authErr("");
+  await refreshState();
+  await loadHistory();
+  const names=(S.participants||[]).filter(p=>p.online).map(p=>p.name);
+  if(names.length) toast("Вы в чате. Участники в сети: "+names.join(", "));
+}
+$("btn-disconnect").onclick=async()=>{
+  if(!confirm("Отключиться от чата? Сопряжение с хостом сохранится и автоподключение продолжит работать.")) return;
+  stopAllMedia(); closeAllPcs();
+  try{ await api("/api/disconnect",{}); }catch(e){}
+  refreshState();
+};
+
+/* ================= настройки ================= */
+$("btn-settings").onclick=()=>{
+  $("set-name").value=S?.me?.name||"";
+  $("host-settings-fields").classList.toggle("hidden", !isHostMode());
+  if(isHostMode()){ $("set-datadir").value=localStorage.getItem("kb_datadir")||S.data_dir||""; $("set-port").value=S.port||4777; }
+  $("settings-modal").classList.add("show");
+};
+$("set-close").onclick=()=>$("settings-modal").classList.remove("show");
+$("set-save").onclick=async()=>{
+  const newName=$("set-name").value.trim();
+  try{
+    if(newName && newName!==(S?.me?.name||"")) await api("/api/rename",{name:newName});
+    if(isHostMode()){
+      const dir=$("set-datadir").value.trim();
+      const port=parseInt($("set-port").value,10)||4777;
+      localStorage.setItem("kb_datadir",dir);
+      await api("/api/settings",{data_dir:dir,port});
+      toast("Хост перезапущен с новыми параметрами");
+    }
+    $("settings-modal").classList.remove("show");
+    await refreshState(); await loadHistory();
+  }catch(e){ toast(e.message,5000); }
+};
+
+/* ================= SSE-события ================= */
+let es=null, esStarted=false;
+function connectEvents(){
+  if(es) es.close();
+  es=new EventSource("/api/events?token="+encodeURIComponent(TOKEN));
+  es.onopen=()=>{
+    if(esStarted){ refreshState(); loadHistory(); } // пересинхронизация после обрыва
+    esStarted=true;
+  };
+  es.onmessage=ev=>{
+    let m; try{ m=JSON.parse(ev.data); }catch(e){ return; }
+    switch(m.type){
+      case "state": refreshState(); updateCallButtons(); break;
+      case "chat": appendMsg(m.msg); break;
+      case "history": renderHistory(m.messages||[], m.files||[]); break;
+      case "signal": handleSignal(m); break;
+      case "file_progress": {
+        const fid=m.fid;
+        if(uploadState && uploadState.fid===fid && m.received>uploadState.sent){
+          uploadState.sent=m.received;
+          const pct=uploadState.size?Math.round(m.received/uploadState.size*100):100;
+          $("upload-fill").style.width=pct+"%";
+        }
+        if(m.done){ markReady(fid); }
+        break;
+      }
+      case "file_error": {
+        toast("Файл: "+(m.error||"ошибка"),5000);
+        const bar=document.getElementById("fb-"+m.fid); if(bar) bar.classList.add("hidden");
+        break;
+      }
+      case "download_progress": {
+        const bar=document.querySelector("#fb-"+m.fid+" > div");
+        if(bar && m.size) bar.style.width=Math.round(m.received/m.size*100)+"%";
+        break;
+      }
+      case "file_ready": markReady(m.fid); toast("Файл скачан, можно открыть"); break;
+    }
+  };
+}
+
+/* ================= старт ================= */
+(async function init(){
+  // восстановить подсказки из localStorage
+  const dd=localStorage.getItem("kb_datadir");
+  if(dd){ $("hc-datadir").value=dd; $("hl-datadir").value=dd; }
+  const res=localStorage.getItem("kb_res"); if(res) $("sel-res").value=res;
+  const fps=localStorage.getItem("kb_fps"); if(fps) $("sel-fps").value=fps;
+  $("sel-res").onchange=e=>localStorage.setItem("kb_res",e.target.value);
+  $("sel-fps").onchange=e=>localStorage.setItem("kb_fps",e.target.value);
+  connectEvents();
+  await refreshState();
+  if(S && S.mode!=="off") await loadHistory();
+  // Enter в полях входа
+  document.querySelectorAll("#screen-auth input").forEach(inp=>{
+    inp.addEventListener("keydown",e=>{
+      if(e.key!=="Enter") return;
+      if(document.activeElement.id.startsWith("hc-")) $("btn-host-create").click();
+      else if(document.activeElement.id.startsWith("hl-")) $("btn-host-login").click();
+      else if(document.activeElement.id.startsWith("cc-")) $("btn-connect").click();
+    });
+  });
+})();
+</script>
+</body>
+</html>

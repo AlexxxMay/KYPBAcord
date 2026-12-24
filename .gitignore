@@ -1,0 +1,16 @@
+/target/
+node_modules/
+dist/
+release-assets/
+android/.gradle/
+android/app/build/
+android/local.properties
+*.apk
+*.dmg
+
+*.part
+.DS_Store
+# Локальные данные и настройки (никогда не коммитятся)
+.kypbacord/
+KYPBAcordData/
+*.log

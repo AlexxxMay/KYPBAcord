@@ -1,0 +1,20 @@
+[package]
+name = "kypbacord"
+version = "0.0.1"
+edition = "2021"
+rust-version = "1.74"
+description = "KYPBAcord — private self-hosted audio calls, video/screen sharing and chat (Rust, std-only core)"
+license = "BSD-3-Clause"
+# Русский комментарий: ядро специально написано без внешних крейтов (только std и FFI к ОС для ГСЧ/браузера).
+# Это минимизирует цепочку поставок и поверхность атаки: собирать можно офлайн одной командой `cargo build --release`.
+
+[[bin]]
+name = "kypbacord"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+strip = true
