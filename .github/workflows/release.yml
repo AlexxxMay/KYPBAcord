@@ -113,11 +113,12 @@ jobs:
           echo "::error::DIAG build_exit=$?"
           python3 -c "
           lines = open('/tmp/build.log', errors='replace').read().splitlines()
-          keys = ('FAILURE:', 'What went wrong', 'Caused by:', 'Could not', 'error:', 'Execution failed')
-          hits = [l.strip() for l in lines if any(k in l for k in keys)][:14]
+          idx = next((i for i,l in enumerate(lines) if 'error:' in l), 0)
+          ctx = [' '.join(l.split()) for l in lines[idx:idx+5]]
+          print('::error::JAVACCTX ' + ' /// '.join(ctx))
+          keys = ('FAILURE:', 'What went wrong', 'Caused by:', 'Could not', 'Execution failed')
+          hits = [l.strip() for l in lines if any(k in l for k in keys)][:10]
           print('::error::BUILDFAIL ' + ' /// '.join(hits))
-          tail = [l.strip() for l in lines if l.strip()][-6:]
-          print('::error::BUILDTAIL ' + ' /// '.join(tail))
           "
           test -f app/build/outputs/apk/debug/app-debug.apk
       - name: Upload artifacts
