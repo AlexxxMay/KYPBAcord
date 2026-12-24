@@ -83,15 +83,17 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Android SDK (platform 35)
-        uses: android-actions/setup-android@v3
-      - name: Install SDK packages
+      - name: Android SDK (platform 35, manual via preinstalled sdkmanager)
         run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME" || true
+          which sdkmanager || ls "$ANDROID_HOME/cmdline-tools" || true
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
       - name: Gradle wrapper + assembleDebug
         working-directory: android
         run: |
+          echo "sdk.dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}" > local.properties
           curl -sL -o /tmp/gradle.zip https://github.com/gradle/gradle/releases/download/v8.9.0/gradle-8.9-bin.zip
           unzip -q /tmp/gradle.zip -d /tmp
           /tmp/gradle-8.9/bin/gradle wrapper --gradle-version 8.9 --distribution-type bin
