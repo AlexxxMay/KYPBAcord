@@ -27,6 +27,8 @@ jobs:
         run: KYPBACORD_BIN=$PWD/target/release/kypbacord python3 tests/e2e.py
       - name: "End-to-end (virtual LAN over relay - VIP pairing, chat, file, UDP)"
         run: KYPBACORD_BIN=$PWD/target/release/kypbacord python3 tests/e2e_vlan.py
+      - name: "End-to-end (local TURN gateway - call media through the virtual LAN)"
+        run: KYPBACORD_BIN=$PWD/target/release/kypbacord python3 tests/e2e_turn.py
 
   windows:
     name: Windows (build check)

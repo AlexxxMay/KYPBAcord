@@ -490,6 +490,13 @@ impl HostCore {
                 let to = msg.get("to").and_then(|x| x.as_str()).unwrap_or("").to_string();
                 let kind = msg.get("kind").and_then(|x| x.as_str()).unwrap_or("").to_string();
                 let payload = msg.get("payload").cloned().unwrap_or(Json::Null);
+                // Relay-кандидаты WebRTC направляем на виртуальный адрес отправителя:
+                // тогда браузер собеседника пойдёт через его локальный TURN-шлюз и релей.
+                let sender_vip = {
+                    let nm = self.peers.lock().unwrap().get(fp).map(|p| p.name.clone()).unwrap_or_default();
+                    self.vip_for_name(&nm)
+                };
+                let payload = rewrite_signal_payload(&payload, &sender_vip);
                 if to == "host" {
                     self.state.publish_event(Json::obj(vec![
                         ("type", s("signal")), ("from_fp", s(fp)), ("kind", s(&kind)), ("payload", payload),
@@ -648,7 +655,17 @@ impl HostCore {
         self.broadcast_presence();
     }
 
+    /// Виртуальный IP участника по его отображаемому имени (пусто — виртуальная сеть не используется).
+    fn vip_for_name(&self, name: &str) -> String {
+        self.state.vlan_status().peers.iter().find(|p| p.name == name).map(|p| p.vip.clone()).unwrap_or_default()
+    }
+
+    fn host_vip(&self) -> String {
+        self.state.overlay().and_then(|o| o.my_vip()).map(crate::vlan::vip_to_string).unwrap_or_default()
+    }
+
     pub fn local_signal(&self, to_fp: &str, kind: &str, payload: Json) -> Result<(), String> {
+        let payload = rewrite_signal_payload(&payload, &self.host_vip());
         match self.peers.lock().unwrap().get(to_fp) {
             Some(p) => {
                 p.tx.send(OutCmd::Msg(Json::obj(vec![
@@ -751,4 +768,68 @@ impl HostCore {
 
     pub fn store(&self) -> std::sync::MutexGuard<'_, ChatStore> { self.store.lock().unwrap() }
     pub fn data_dir(&self) -> PathBuf { self.store.lock().unwrap().dir.clone() }
+}
+
+
+// --- Переписывание relay-кандидатов WebRTC на виртуальные адреса ---
+// Браузер через локальный TURN объявляет relayed-адрес 127.0.0.1:3478. Для звонков через
+// интернет такой адрес должен стать виртуальным IP устройства отправителя (10.77.0.x:3478),
+// иначе пакеты собеседника уйдут на его собственный loopback. Переписываем только relay-строки.
+fn rewrite_sdp_candidates(text: &str, vip: &str) -> String {
+    if vip.is_empty() {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    for (i, line) in text.split('\n').enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        if line.contains(" typ relay") && line.contains(" 127.0.0.1 ") {
+            out.push_str(&line.replace(" 127.0.0.1 ", &format!(" {} ", vip)));
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
+}
+
+fn rewrite_signal_payload(v: &Json, vip: &str) -> Json {
+    if vip.is_empty() {
+        return v.clone();
+    }
+    match v {
+        Json::Str(s) => Json::Str(rewrite_sdp_candidates(s, vip)),
+        Json::Arr(items) => Json::Arr(items.iter().map(|x| rewrite_signal_payload(x, vip)).collect()),
+        Json::Obj(fields) => Json::Obj(fields.iter().map(|(k, x)| (k.clone(), rewrite_signal_payload(x, vip))).collect()),
+        other => other.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rewrites_only_relay_loopback_candidates() {
+        let sdp = "v=0\na=candidate:1 1 udp 2122260223 127.0.0.1 3478 typ relay raddr 127.0.0.1 rport 3478\na=candidate:2 1 udp 2122194687 192.168.1.5 54321 typ host\n";
+        let out = rewrite_sdp_candidates(sdp, "10.77.0.1");
+        assert!(out.contains(" 10.77.0.1 3478 typ relay"), "{}", out);
+        assert!(out.contains("192.168.1.5 54321 typ host"), "{}", out);
+        // без raddr-loopback relay-строка с уже виртуальным адресом не трогается
+        let sdp2 = "a=candidate:1 1 udp 1 10.77.0.2 3478 typ relay";
+        assert_eq!(rewrite_sdp_candidates(sdp2, "10.77.0.1"), sdp2);
+        // пустой VIP — без изменений
+        assert_eq!(rewrite_sdp_candidates(sdp, ""), sdp);
+    }
+
+    #[test]
+    fn rewrites_nested_signal_payload() {
+        let v = Json::obj(vec![
+            ("sdp", s("a=candidate:1 1 udp 1 127.0.0.1 3478 typ relay")),
+            ("n", crate::json::i(3)),
+        ]);
+        let out = rewrite_signal_payload(&v, "10.77.0.4");
+        assert_eq!(out.get("sdp").and_then(|x| x.as_str()), Some("a=candidate:1 1 udp 1 10.77.0.4 3478 typ relay"));
+        assert_eq!(out.get("n").and_then(|x| x.as_i64()), Some(3));
+    }
 }

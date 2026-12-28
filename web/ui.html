@@ -199,7 +199,7 @@
     <div id="auth-error" class="auth-error hidden"></div>
     <div class="row" style="margin-top:14px"><button class="btn secondary" id="btn-vlan-auth" style="width:100%">🌐 Виртуальная сеть: сопряжение с хостом через интернет</button></div>
     <p class="small-note hidden" id="vlan-auth-note" style="text-align:center;margin-top:8px"></p>
-    <p class="small-note" style="text-align:center;margin-top:16px">KYPBAcord 0.0.3 · шифрование ChaCha20-Poly1305 + X25519 · данные хранятся только на устройстве хоста</p>
+    <p class="small-note" style="text-align:center;margin-top:16px">KYPBAcord 0.0.4 · шифрование ChaCha20-Poly1305 + X25519 · данные хранятся только на устройстве хоста</p>
   </div>
 </div>
 
@@ -230,6 +230,7 @@
           <button class="icon-btn" id="btn-camera" title="Включить камеру">📹 Камера</button>
           <button class="icon-btn" id="btn-screen-toggle" title="Настройки демонстрации экрана">🖥 Экран</button>
           <span class="lbl" id="call-hint"></span>
+          <span class="lbl" id="call-vlan-hint"></span>
         </div>
         <div class="share-panel" id="share-panel">
           <div class="grid">
@@ -678,7 +679,9 @@ let callState={audio:false,video:false,screen:false,label:""};
 
 function ensurePc(fp){
   if(pcs.has(fp)) return pcs.get(fp);
-  const pc=new RTCPeerConnection({iceServers:[]});
+  // Локальный TURN-шлюз ядра (127.0.0.1): через него медиа идёт в виртуальную сеть/интернет.
+  // Без виртуальной сети браузер просто использует прямые host-кандидаты (локальная сеть).
+  const pc=new RTCPeerConnection({iceServers:[{urls:"turn:127.0.0.1:3478?transport=udp"}]});
   const rec={pc, sent:new Set(), iceQueue:[], remoteSet:false};
   pc.onicecandidate=e=>{ if(e.candidate) sendSignal(fp,"ice",{candidate:e.candidate.toJSON()}); };
   pc.ontrack=e=>{
@@ -1037,6 +1040,12 @@ async function fillVlanForm(force){
 }
 function updateVlanUi(){
   const vl=S?.virtual_lan||{}; const peers=vl.peers||[];
+  const callHint=$("call-vlan-hint");
+  if(callHint){
+    callHint.textContent = (vl.connected&&vl.my_vip)
+      ? "🌐 звонки через интернет: медиа пойдёт через виртуальную сеть"
+      : "📞 через интернет звонки работают при включённой виртуальной сети (⚙ Настройки → 🌐)";
+  }
   const hostPeer=peers.find(p=>p.role==="host");
   const badge=$("vlan-badge");
   if(badge){

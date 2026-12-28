@@ -18,9 +18,10 @@ pub mod relay;
 pub mod sha256;
 pub mod state;
 pub mod store;
+pub mod turn_local;
 pub mod ui_server;
 pub mod util;
 pub mod vlan;
 pub mod x25519;
 
-pub const VERSION: &str = "0.0.3";
+pub const VERSION: &str = "0.0.4";

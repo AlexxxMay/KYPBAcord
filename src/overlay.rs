@@ -133,6 +133,8 @@ pub struct Overlay {
     mappings: Mutex<Vec<MappingRec>>,
     udp_in: Mutex<HashMap<(u32, u16), (Arc<UdpSocket>, u16)>>, // (src_vip, вх. alias) -> (сокет к сервису, порт сервиса)
     udp_alias: Mutex<HashMap<u16, (Arc<UdpSocket>, SocketAddr)>>, // alias -> (сокет слушателя, адрес локального клиента)
+    udp_handlers: Mutex<HashMap<u16, Arc<dyn Fn(u32, u16, &[u8]) + Send + Sync>>>, // порт -> обработчик (локальный TURN)
+    turn: Mutex<Option<Arc<crate::turn_local::LocalTurn>>>,
 }
 
 impl Overlay {
@@ -152,11 +154,17 @@ impl Overlay {
             mappings: Mutex::new(Vec::new()),
             udp_in: Mutex::new(HashMap::new()),
             udp_alias: Mutex::new(HashMap::new()),
+            udp_handlers: Mutex::new(HashMap::new()),
+            turn: Mutex::new(None),
         });
         for m in &mappings {
             if let Err(e) = ov.add_mapping_inner(m.clone()) {
                 ov.state.set_error(&format!("Проброс {}: {}", m.id(), e));
             }
+        }
+        // Локальный TURN-шлюз для звонков через интернет (пакеты медиа идут через оверлей).
+        if let Some(turn) = crate::turn_local::LocalTurn::start(ov.clone()) {
+            *ov.turn.lock().unwrap() = Some(turn);
         }
         let ov2 = ov.clone();
         std::thread::spawn(move || ov2.supervise());
@@ -165,6 +173,9 @@ impl Overlay {
     }
 
     pub fn stop(&self) {
+        if let Some(turn) = self.turn.lock().unwrap().take() {
+            turn.stop();
+        }
         self.stop.store(true, Ordering::SeqCst);
         if let Some(s) = self.conn_sock.lock().unwrap().take() {
             let _ = s.shutdown(std::net::Shutdown::Both);
@@ -192,6 +203,26 @@ impl Overlay {
         }
         let one = vip_from_last(1);
         if self.peers.lock().unwrap().contains_key(&one) { Some(one) } else { None }
+    }
+
+    /// Регистрация обработчика входящих UDP-датаграмм для порта этого устройства
+    /// (использует локальный TURN-шлюз звонков). None — снять обработчик.
+    pub fn set_udp_handler(&self, port: u16, handler: Option<Arc<dyn Fn(u32, u16, &[u8]) + Send + Sync>>) {
+        let mut map = self.udp_handlers.lock().unwrap();
+        match handler {
+            Some(h) => { map.insert(port, h); }
+            None => { map.remove(&port); }
+        }
+    }
+
+    /// Отправить датаграмму пиру через релей: заголовок [dst_vip][dst_port][src_alias][данные].
+    pub fn send_udp(&self, dst_vip: u32, dst_port: u16, src_alias: u16, data: &[u8]) -> bool {
+        let mut payload = Vec::with_capacity(8 + data.len());
+        wr_u32(&mut payload, dst_vip);
+        wr_u16(&mut payload, dst_port);
+        wr_u16(&mut payload, src_alias);
+        payload.extend_from_slice(data);
+        self.send_frame(KIND_UDP, payload)
     }
 
     fn resolve_vip(&self, s: &str) -> Option<u32> {
@@ -457,6 +488,11 @@ impl Overlay {
         let dst_port = rd_u16(payload, 4);
         let src_alias = rd_u16(payload, 6);
         let data = &payload[8..];
+        // зарегистрированный обработчик порта (локальный TURN звонков) — в приоритете
+        if let Some(handler) = self.udp_handlers.lock().unwrap().get(&dst_port).cloned() {
+            handler(src_vip, src_alias, data);
+            return;
+        }
         // ответ на наш исходящий UDP-маппинг?
         if let Some((sock, client)) = self.udp_alias.lock().unwrap().get(&dst_port).cloned() {
             let _ = sock.send_to(data, client);

@@ -1,15 +1,15 @@
-name: Release 0.0.3
+name: Release 0.0.4
 
 on:
   workflow_dispatch:
   push:
-    tags: ["v0.0.3"]
+    tags: ["v0.0.4"]
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-0.0.3
+  group: release-0.0.4
   cancel-in-progress: false
 
 jobs:
@@ -32,13 +32,13 @@ jobs:
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { $iscc = "C:\Program Files\Inno Setup 6\ISCC.exe" }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          & $iscc "/DSourceExe=$PWD\target\release\kypbacord.exe" "/DAppVersion=0.0.3" packaging\windows\KYPBAcord.iss
+          & $iscc "/DSourceExe=$PWD\target\release\kypbacord.exe" "/DAppVersion=0.0.4" packaging\windows\KYPBAcord.iss
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: windows
           path: |
-            dist/KYPBAcord-Setup-0.0.3.exe
+            dist/KYPBAcord-Setup-0.0.4.exe
             target/release/kypbacord.exe
 
   macos:
@@ -66,12 +66,12 @@ jobs:
           mkdir -p dist staging
           cp -R KYPBAcord.app staging/
           ln -s /Applications staging/Applications
-          hdiutil create -volname KYPBAcord -srcfolder staging -ov -format UDZO dist/KYPBAcord-0.0.3.dmg
+          hdiutil create -volname KYPBAcord -srcfolder staging -ov -format UDZO dist/KYPBAcord-0.0.4.dmg
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: dist/KYPBAcord-0.0.3.dmg
+          path: dist/KYPBAcord-0.0.4.dmg
 
   android:
     name: Android APK
@@ -144,7 +144,7 @@ jobs:
           path: target/release/kypbacord
 
   publish:
-    name: GitHub Release v0.0.3
+    name: GitHub Release v0.0.4
     needs: [windows, macos, android, linux]
     runs-on: ubuntu-latest
     steps:
@@ -156,10 +156,10 @@ jobs:
       - name: Prepare release files
         run: |
           mkdir -p release-assets
-          cp "$(find artifacts/windows -name 'KYPBAcord-Setup-0.0.3.exe' | head -n1)" release-assets/
+          cp "$(find artifacts/windows -name 'KYPBAcord-Setup-0.0.4.exe' | head -n1)" release-assets/
           cp "$(find artifacts/windows -name 'kypbacord.exe' | head -n1)" release-assets/kypbacord-windows-x64.exe
-          cp "$(find artifacts/macos -name 'KYPBAcord-0.0.3.dmg' | head -n1)" release-assets/
-          cp "$(find artifacts/android -name 'app-debug.apk' | head -n1)" release-assets/KYPBAcord-0.0.3.apk
+          cp "$(find artifacts/macos -name 'KYPBAcord-0.0.4.dmg' | head -n1)" release-assets/
+          cp "$(find artifacts/android -name 'app-debug.apk' | head -n1)" release-assets/KYPBAcord-0.0.4.apk
           cp "$(find artifacts/linux -name 'kypbacord' -type f | head -n1)" release-assets/kypbacord-linux-x86_64
           chmod +x release-assets/kypbacord-linux-x86_64 || true
           cd release-assets && sha256sum * > SHA256SUMS.txt; cd ..
@@ -167,8 +167,8 @@ jobs:
       - name: Create or update release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.0.3
-          name: KYPBAcord 0.0.3
-          body_path: docs/RELEASE_NOTES_0.0.3.md
+          tag_name: v0.0.4
+          name: KYPBAcord 0.0.4
+          body_path: docs/RELEASE_NOTES_0.0.4.md
           files: release-assets/*
           fail_on_unmatched_files: true
