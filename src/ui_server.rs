@@ -18,18 +18,29 @@ struct Req {
     body: Vec<u8>,
 }
 
-pub fn serve_ui(state: Arc<AppState>, bind_host: &str, mut port: u16, open_browser: bool) -> Result<(), String> {
+pub fn serve_ui(state: Arc<AppState>, bind_host: &str, port: u16, open_browser: bool) -> Result<(), String> {
+    let (listener, actual_port) = bind_ui(bind_host, port)?;
+    serve_ui_listener(state, listener, actual_port, bind_host, open_browser)
+}
+
+/// Занимает порт интерфейса (при занятости пробует следующие, до 4799).
+/// Выделено отдельно, чтобы вызывающий код (Android) знал итоговый порт.
+pub fn bind_ui(bind_host: &str, mut port: u16) -> Result<(TcpListener, u16), String> {
     let mut last_err = String::new();
-    let listener = loop {
+    loop {
         match TcpListener::bind((bind_host, port)) {
-            Ok(l) => break l,
+            Ok(l) => return Ok((l, port)),
             Err(e) => {
                 last_err = format!("порт {} занят ({})", port, e);
                 port += 1;
                 if port > 4799 { return Err(last_err); }
             }
         }
-    };
+    }
+}
+
+/// Принимает HTTP-соединения на уже занятом слушателе до завершения процесса/потока.
+pub fn serve_ui_listener(state: Arc<AppState>, listener: TcpListener, port: u16, bind_host: &str, open_browser: bool) -> Result<(), String> {
     let url = format!("http://127.0.0.1:{}/", port);
     if bind_host != "127.0.0.1" && bind_host != "localhost" {
         eprintln!("[kypbacord] ВНИМАНИЕ: интерфейс опубликован на {} — доступен из локальной сети по токену. Не используйте вне доверенной сети!", bind_host);

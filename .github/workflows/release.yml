@@ -1,15 +1,15 @@
-name: Release 0.0.2
+name: Release 0.0.3
 
 on:
   workflow_dispatch:
   push:
-    tags: ["v0.0.2"]
+    tags: ["v0.0.3"]
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-0.0.2
+  group: release-0.0.3
   cancel-in-progress: false
 
 jobs:
@@ -32,13 +32,13 @@ jobs:
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { $iscc = "C:\Program Files\Inno Setup 6\ISCC.exe" }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          & $iscc "/DSourceExe=$PWD\target\release\kypbacord.exe" "/DAppVersion=0.0.2" packaging\windows\KYPBAcord.iss
+          & $iscc "/DSourceExe=$PWD\target\release\kypbacord.exe" "/DAppVersion=0.0.3" packaging\windows\KYPBAcord.iss
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: windows
           path: |
-            dist/KYPBAcord-Setup-0.0.2.exe
+            dist/KYPBAcord-Setup-0.0.3.exe
             target/release/kypbacord.exe
 
   macos:
@@ -66,12 +66,12 @@ jobs:
           mkdir -p dist staging
           cp -R KYPBAcord.app staging/
           ln -s /Applications staging/Applications
-          hdiutil create -volname KYPBAcord -srcfolder staging -ov -format UDZO dist/KYPBAcord-0.0.2.dmg
+          hdiutil create -volname KYPBAcord -srcfolder staging -ov -format UDZO dist/KYPBAcord-0.0.3.dmg
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: dist/KYPBAcord-0.0.2.dmg
+          path: dist/KYPBAcord-0.0.3.dmg
 
   android:
     name: Android APK
@@ -94,7 +94,20 @@ jobs:
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           export ANDROID_HOME="$SDK"
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "platform-tools" "ndk;27.0.12077973"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/27.0.12077973" >> "$GITHUB_ENV"
+      - name: Rust core for Android (.so in APK)
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          NDK="${ANDROID_NDK_HOME:-$RUNNER_TEMP/android-sdk/ndk/27.0.12077973}"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android26-clang"
+          cargo build --release --target aarch64-linux-android
+          cargo build --release --target x86_64-linux-android
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/jniLibs/x86_64
+          cp target/aarch64-linux-android/release/libkypbacord.so android/app/src/main/jniLibs/arm64-v8a/
+          cp target/x86_64-linux-android/release/libkypbacord.so android/app/src/main/jniLibs/x86_64/
+          ls -la android/app/src/main/jniLibs/arm64-v8a android/app/src/main/jniLibs/x86_64
       - name: Gradle wrapper + assembleDebug
         working-directory: android
         run: |
@@ -131,7 +144,7 @@ jobs:
           path: target/release/kypbacord
 
   publish:
-    name: GitHub Release v0.0.2
+    name: GitHub Release v0.0.3
     needs: [windows, macos, android, linux]
     runs-on: ubuntu-latest
     steps:
@@ -143,10 +156,10 @@ jobs:
       - name: Prepare release files
         run: |
           mkdir -p release-assets
-          cp "$(find artifacts/windows -name 'KYPBAcord-Setup-0.0.2.exe' | head -n1)" release-assets/
+          cp "$(find artifacts/windows -name 'KYPBAcord-Setup-0.0.3.exe' | head -n1)" release-assets/
           cp "$(find artifacts/windows -name 'kypbacord.exe' | head -n1)" release-assets/kypbacord-windows-x64.exe
-          cp "$(find artifacts/macos -name 'KYPBAcord-0.0.2.dmg' | head -n1)" release-assets/
-          cp "$(find artifacts/android -name 'app-debug.apk' | head -n1)" release-assets/KYPBAcord-0.0.2.apk
+          cp "$(find artifacts/macos -name 'KYPBAcord-0.0.3.dmg' | head -n1)" release-assets/
+          cp "$(find artifacts/android -name 'app-debug.apk' | head -n1)" release-assets/KYPBAcord-0.0.3.apk
           cp "$(find artifacts/linux -name 'kypbacord' -type f | head -n1)" release-assets/kypbacord-linux-x86_64
           chmod +x release-assets/kypbacord-linux-x86_64 || true
           cd release-assets && sha256sum * > SHA256SUMS.txt; cd ..
@@ -154,8 +167,8 @@ jobs:
       - name: Create or update release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.0.2
-          name: KYPBAcord 0.0.2
-          body_path: docs/RELEASE_NOTES_0.0.2.md
+          tag_name: v0.0.3
+          name: KYPBAcord 0.0.3
+          body_path: docs/RELEASE_NOTES_0.0.3.md
           files: release-assets/*
           fail_on_unmatched_files: true

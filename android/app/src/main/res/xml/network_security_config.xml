@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- KYPBAcord ходит только на сопряжённое устройство в локальной сети (http на loopback/LAN интерфейса).
-     Глобально cleartext разрешён осознанно для 0.0.1: адрес задаёт сам пользователь; см. SECURITY.md. -->
+<!-- Встроенное ядро KYPBAcord работает внутри приложения и отдаёт интерфейс на 127.0.0.1 (http).
+     Cleartext на loopback разрешён явно, чтобы WebView мог открыть локальный интерфейс приложения. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>

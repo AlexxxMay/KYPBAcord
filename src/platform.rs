@@ -7,10 +7,11 @@
 use std::path::{Path, PathBuf};
 
 // ---------- ГСЧ ОС (FFI к системным библиотекам, без крейтов) ----------
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(target_os = "linux")]
 extern "C" {
     fn getrandom(buf: *mut u8, buflen: usize, flags: u32) -> isize;
 }
+// На Android (bionic) getrandom может отсутствовать на старых API — там ГСЧ читает /dev/urandom (fallback ниже).
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 extern "C" {
     fn arc4random_buf(buf: *mut u8, nbytes: usize);
@@ -22,7 +23,7 @@ extern "C" {
 }
 
 pub fn fill_random(buf: &mut [u8]) {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(target_os = "linux")]
     {
         let mut filled = 0usize;
         while filled < buf.len() {
@@ -52,7 +53,7 @@ pub fn fill_random(buf: &mut [u8]) {
         fill_random_fallback(buf);
         return;
     }
-    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos", target_os = "ios", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "ios", target_os = "windows")))]
     {
         fill_random_fallback(buf);
     }

@@ -3,13 +3,14 @@ package org.kypbacord.app;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
@@ -19,50 +20,176 @@ import android.webkit.DownloadListener;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
-import android.webkit.WebSettings;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.EditText;
+import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
+
 /**
- * KYPBAcord для Android (0.0.1): тонкая WebView-обёртка над интерфейсом сопряжённого
- * устройства (десктопный KYPBAcord с флагом --lan-ui или тот же хост в локальной сети).
- * Нативная часть Rust-ядра в APK 0.0.1 не встраивается: Android выступает участником чата
- * через тот же защищённый интерфейс (токен сессии + шифрованный канал десктоп↔десктоп).
- * Полноценное нативное Android-ядро — в дорожной карте (см. README).
+ * KYPBAcord для Android — автономное приложение.
+ *
+ * Rust-ядро KYPBAcord вшито в APK как нативная библиотека (libkypbacord.so) и запускается
+ * прямо в процессе приложения (метод nativeStart): оно поднимает локальный интерфейс
+ * на 127.0.0.1, а WebView показывает его. Никакого внешнего устройства, браузера
+ * или сетевого адреса вводить не нужно: приложение само может быть хостом чата
+ * или подключаться к другому устройству — как десктопная версия.
  */
 public class MainActivity extends Activity {
 
-    private static final String PREFS = "kypbacord";
-    private static final String KEY_URL = "url";
-    private static final String KEY_TOKEN = "token";
     private static final int REQ_PERMISSIONS = 1001;
     private static final int REQ_FILE_CHOOSER = 1002;
+    private static final int DEFAULT_UI_PORT = 4778;
+
+    static {
+        try {
+            System.loadLibrary("kypbacord");
+        } catch (UnsatisfiedLinkError e) {
+            // Библиотека не нашлась для ABI этого устройства — покажем понятную ошибку при запуске.
+            android.util.Log.e("KYPBAcord", "libkypbacord.so not loaded", e);
+        }
+    }
+
+    /** Запуск встроенного ядра. Возвращает "<порт>:<токен интерфейса>" или "" при ошибке. */
+    private native String nativeStart(String configDir);
 
     private WebView webView;
+    private LinearLayout loadingBox;
+    private LinearLayout errorBox;
+    private TextView errorText;
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
     private ValueCallback<Uri[]> fileChooserCallback;
+    private volatile String uiToken = "";
+    private volatile int uiPort = DEFAULT_UI_PORT;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
-        webView = new WebView(this);
-        webView.setLayoutParams(new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setContentView(webView);
-
+        buildLayout();
         requestMediaPermissions();
         configureWebView();
-        loadStoredUrl();
+        startCoreAndLoad();
+    }
+
+    private void buildLayout() {
+        FrameLayout root = new FrameLayout(this);
+        root.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.setBackgroundColor(Color.parseColor("#1e1f22"));
+
+        webView = new WebView(this);
+        webView.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(webView);
+
+        loadingBox = new LinearLayout(this);
+        loadingBox.setOrientation(LinearLayout.VERTICAL);
+        loadingBox.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.CENTER;
+        loadingBox.setLayoutParams(lp);
+        ProgressBar progress = new ProgressBar(this);
+        progress.setIndeterminateTintList(ColorStateList.valueOf(Color.parseColor("#5865f2")));
+        loadingBox.addView(progress);
+        TextView loadingText = new TextView(this);
+        loadingText.setText("Запуск KYPBAcord…");
+        loadingText.setTextColor(Color.parseColor("#dbdee1"));
+        loadingText.setPadding(0, (int) (12 * getResources().getDisplayMetrics().density), 0, 0);
+        loadingBox.addView(loadingText);
+        root.addView(loadingBox);
+
+        errorBox = new LinearLayout(this);
+        errorBox.setOrientation(LinearLayout.VERTICAL);
+        errorBox.setGravity(Gravity.CENTER);
+        errorBox.setPadding((int) (24 * getResources().getDisplayMetrics().density), 0,
+                (int) (24 * getResources().getDisplayMetrics().density), 0);
+        errorBox.setVisibility(View.GONE);
+        FrameLayout.LayoutParams lpErr = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lpErr.gravity = Gravity.CENTER;
+        errorBox.setLayoutParams(lpErr);
+        TextView errorTitle = new TextView(this);
+        errorTitle.setText("Не удалось открыть KYPBAcord");
+        errorTitle.setTextSize(20);
+        errorTitle.setTextColor(Color.WHITE);
+        errorTitle.setGravity(Gravity.CENTER);
+        errorBox.addView(errorTitle);
+        errorText = new TextView(this);
+        errorText.setTextColor(Color.parseColor("#dbdee1"));
+        errorText.setGravity(Gravity.CENTER);
+        errorText.setPadding(0, (int) (10 * getResources().getDisplayMetrics().density), 0,
+                (int) (16 * getResources().getDisplayMetrics().density));
+        errorBox.addView(errorText);
+        Button retryButton = new Button(this);
+        retryButton.setText("Повторить запуск");
+        retryButton.setOnClickListener(v -> {
+            errorBox.setVisibility(View.GONE);
+            loadingBox.setVisibility(View.VISIBLE);
+            startCoreAndLoad();
+        });
+        errorBox.addView(retryButton);
+        root.addView(errorBox);
+
+        setContentView(root);
+    }
+
+    /** Запускает (или находит запущенным) встроенное ядро и открывает его интерфейс. */
+    private void startCoreAndLoad() {
+        new Thread(() -> {
+            String result = "";
+            try {
+                File cfgDir = new File(getFilesDir(), "kypbacord");
+                //noinspection ResultOfMethodCallIgnored
+                cfgDir.mkdirs();
+                result = nativeStart(cfgDir.getAbsolutePath());
+            } catch (Throwable t) {
+                android.util.Log.e("KYPBAcord", "nativeStart failed", t);
+                result = "";
+            }
+            final String res = result == null ? "" : result;
+            runOnUiThread(() -> {
+                int colon = res.indexOf(':');
+                if (colon <= 0) {
+                    showError("Встроенное ядро не смогло запуститься. "
+                            + "Попробуйте нажать «Повторить запуск» или переустановить приложение.");
+                    return;
+                }
+                try {
+                    uiPort = Integer.parseInt(res.substring(0, colon));
+                } catch (NumberFormatException e) {
+                    uiPort = DEFAULT_UI_PORT;
+                }
+                uiToken = res.substring(colon + 1);
+                webView.loadUrl("http://127.0.0.1:" + uiPort + "/?token=" + uiToken);
+            });
+        }).start();
+    }
+
+    private void showError(String message) {
+        loadingBox.setVisibility(View.GONE);
+        errorText.setText(message);
+        errorBox.setVisibility(View.VISIBLE);
+        webView.setVisibility(View.GONE);
+    }
+
+    private void hideErrorAndLoading() {
+        errorBox.setVisibility(View.GONE);
+        loadingBox.setVisibility(View.GONE);
+        webView.setVisibility(View.VISIBLE);
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private void configureWebView() {
-        WebSettings s = webView.getSettings();
+        android.webkit.WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
@@ -73,12 +200,41 @@ public class MainActivity extends Activity {
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
 
-        webView.setWebViewClient(new WebViewClient());
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                if (url.startsWith("http://127.0.0.1")) {
+                    loadingBox.setVisibility(View.VISIBLE);
+                    errorBox.setVisibility(View.GONE);
+                }
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                hideErrorAndLoading();
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request,
+                                        WebResourceError error) {
+                super.onReceivedError(view, request, error);
+                if (!request.isForMainFrame()) return;
+                // Вместо системной страницы «Не удалось открыть веб-страницу» —
+                // собственное объяснение и кнопка повтора.
+                CharSequence desc = error.getDescription();
+                showError("Локальный интерфейс KYPBAcord временно недоступен"
+                        + (desc != null ? " (" + desc + ")" : "")
+                        + ".\n\nЯдро приложения работает внутри Android и должно запускаться "
+                        + "автоматически — нажмите «Повторить запуск».");
+            }
+        });
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(PermissionRequest request) {
                 // Пользователь уже дал приложению разрешения камеры/микрофона при запуске;
-                // страница — только сопряжённое устройство пользователя.
+                // страница — локальный интерфейс самого приложения.
                 request.grant(request.getResources());
             }
 
@@ -132,8 +288,8 @@ public class MainActivity extends Activity {
                 DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
                 String cookies = CookieManager.getInstance().getCookie(url);
                 if (cookies != null) req.addRequestHeader("Cookie", cookies);
-                String token = prefs().getString(KEY_TOKEN, "");
-                if (!token.isEmpty() && !url.contains("token=")) {
+                String token = uiToken;
+                if (token != null && !token.isEmpty() && !url.contains("token=")) {
                     req.addRequestHeader("X-Kypbacord-Token", token);
                 }
                 req.setMimeType(mimeType);
@@ -151,23 +307,6 @@ public class MainActivity extends Activity {
         });
     }
 
-    private SharedPreferences prefs() {
-        return getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-    }
-
-    private void loadStoredUrl() {
-        String base = prefs().getString(KEY_URL, "http://192.168.1.10:4778/");
-        String token = prefs().getString(KEY_TOKEN, "");
-        webView.loadUrl(buildUrl(base, token));
-    }
-
-    private String buildUrl(String base, String token) {
-        if (base == null || base.isEmpty()) base = "http://192.168.1.10:4778/";
-        if (token == null || token.isEmpty()) return base;
-        if (base.contains("token=")) return base;
-        return base + (base.contains("?") ? "&" : "?") + "token=" + token;
-    }
-
     private void requestMediaPermissions() {
         requestPermissions(new String[]{
                 Manifest.permission.CAMERA,
@@ -177,54 +316,24 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
-        menu.add(0, 1, 0, "Адрес устройства и токен");
-        menu.add(0, 2, 0, "Обновить");
+        menu.add(0, 1, 0, "Обновить экран");
+        menu.add(0, 2, 0, "Перезапустить ядро");
         return true;
     }
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
-        if (item.getItemId() == 2) {
+        if (item.getItemId() == 1) {
             webView.reload();
             return true;
         }
-        if (item.getItemId() == 1) {
-            showConnectionDialog();
+        if (item.getItemId() == 2) {
+            loadingBox.setVisibility(View.VISIBLE);
+            errorBox.setVisibility(View.GONE);
+            startCoreAndLoad();
             return true;
         }
         return super.onOptionsItemSelected(item);
-    }
-
-    private void showConnectionDialog() {
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (16 * getResources().getDisplayMetrics().density);
-        layout.setPadding(pad, pad, pad, pad);
-
-        EditText urlInput = new EditText(this);
-        urlInput.setHint("http://192.168.1.10:4778/");
-        urlInput.setSingleLine(true);
-        urlInput.setText(prefs().getString(KEY_URL, "http://192.168.1.10:4778/"));
-        layout.addView(urlInput);
-
-        EditText tokenInput = new EditText(this);
-        tokenInput.setHint("Токен интерфейса (с экрана входа десктопного KYPBAcord)");
-        tokenInput.setSingleLine(true);
-        tokenInput.setText(prefs().getString(KEY_TOKEN, ""));
-        layout.addView(tokenInput);
-
-        new AlertDialog.Builder(this)
-                .setTitle("Сопряжённое устройство")
-                .setMessage("Укажите адрес интерфейса KYPBAcord на хосте (десктоп должен быть запущен с --lan-ui) и токен из окна входа этого устройства.")
-                .setView(layout)
-                .setPositiveButton("Подключиться", (dialog, which) -> {
-                    String url = urlInput.getText().toString().trim();
-                    String token = tokenInput.getText().toString().trim();
-                    prefs().edit().putString(KEY_URL, url).putString(KEY_TOKEN, token).apply();
-                    webView.loadUrl(buildUrl(url, token));
-                })
-                .setNegativeButton("Отмена", null)
-                .show();
     }
 
     private void hideCustomView() {
@@ -287,6 +396,8 @@ public class MainActivity extends Activity {
             fileChooserCallback = null;
         }
         webView.destroy();
+        // Встроенное ядро продолжает работать в процессе приложения:
+        // интерфейс снова подключится при следующем запуске экрана (токен тот же).
         super.onDestroy();
     }
 }

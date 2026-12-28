@@ -1,4 +1,4 @@
-//! KYPBAcord 0.0.2 — приватные аудио/видеозвонки, демонстрация экрана и чат без сторонних серверов.
+//! KYPBAcord 0.0.3 — приватные аудио/видеозвонки, демонстрация экрана и чат без сторонних серверов.
 //!
 //! Режимы:
 //!  * Хост: создаёт чат (логин+пароль задаются при создании), хранит историю и файлы в выбранной папке,
@@ -7,25 +7,10 @@
 //!
 //! Ядро — только std (без внешних крейтов): ChaCha20-Poly1305, X25519, SHA-256/PBKDF2/HKDF реализованы в src/.
 
-mod chacha;
-mod client;
-mod host;
-mod json;
-mod overlay;
-mod platform;
-mod relay;
-mod proto;
-mod sha256;
-mod state;
-mod store;
-mod ui_server;
-mod util;
-mod vlan;
-mod x25519;
+use kypbacord::VERSION;
+use kypbacord::{chacha, client, host, json, overlay, platform, proto, relay, sha256, state, store, ui_server, util, vlan, x25519};
 
-pub const VERSION: &str = "0.0.2";
-
-const USAGE: &str = r#"KYPBAcord 0.0.2 — аудио/видеозвонки, демонстрация экрана и чат (без сторонних серверов)
+const USAGE: &str = r#"KYPBAcord 0.0.3 — аудио/видеозвонки, демонстрация экрана и чат (без сторонних серверов)
 
 Запуск без параметров откроет интерфейс в браузере, где можно:
   1) «Создать хост» — придумать логин и пароль хоста и папку для данных, затем нажать запуск;
