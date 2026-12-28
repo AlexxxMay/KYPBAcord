@@ -25,7 +25,7 @@ jobs:
         run: ./target/release/kypbacord --check
       - name: End-to-end (host + client pairing, chat, file, unpair, reconnect)
         run: KYPBACORD_BIN=$PWD/target/release/kypbacord python3 tests/e2e.py
-      - name: End-to-end (virtual LAN over relay: VIP pairing, chat, file, UDP)
+      - name: "End-to-end (virtual LAN over relay - VIP pairing, chat, file, UDP)"
         run: KYPBACORD_BIN=$PWD/target/release/kypbacord python3 tests/e2e_vlan.py
 
   windows:
