@@ -171,7 +171,7 @@
         <div id="saved-pairing" class="pair-banner hidden"></div>
         <div class="row"><button class="btn secondary hidden" id="btn-reconnect" style="width:100%">Подключиться автоматически (сохранённое сопряжение)</button></div>
         <label>Адрес хоста</label>
-        <input id="cc-addr" placeholder="192.168.1.10:4777" autocomplete="off">
+        <input id="cc-addr" placeholder="192.168.1.10:4777 или 10.77.0.1:4777 (виртуальная сеть)" autocomplete="off">
         <label>Логин хоста</label>
         <input id="cc-login" placeholder="Логин хоста" autocomplete="off">
         <label>Пароль хоста</label>
@@ -182,6 +182,8 @@
       </div>
     </div>
     <div id="auth-error" class="auth-error hidden"></div>
+    <div class="row" style="margin-top:14px"><button class="btn secondary" id="btn-vlan-auth" style="width:100%">🌐 Виртуальная сеть: сопряжение с хостом через интернет</button></div>
+    <p class="small-note hidden" id="vlan-auth-note" style="text-align:center;margin-top:8px"></p>
     <p class="small-note" style="text-align:center;margin-top:16px">KYPBAcord 0.0.1 · шифрование ChaCha20-Poly1305 + X25519 · данные хранятся только на устройстве хоста</p>
   </div>
 </div>
@@ -282,6 +284,30 @@
       <label>Порт хоста (при применении хост перезапустится)</label>
       <input id="set-port" type="number" min="1024" max="65535">
       <p class="small-note">После смены папки/порта хост перезапустится с новыми параметрами, история подгрузится из новой папки. Подключённым участникам понадобится переподключиться.</p>
+    </div>
+    <div id="vlan-settings-fields">
+      <h3 style="margin:18px 0 4px;font-size:15px">🌐 Виртуальная локальная сеть</h3>
+      <p class="small-note">Устройства подключаются к релею («коммутатор»), получают адреса 10.77.0.x и сопрягаются через интернет — даже если у хоста нет публичного IP и он находится за NAT. Релей переносит только зашифрованные кадры и не видит содержимого чата и файлов.</p>
+      <div id="vlan-status" class="small-note" style="margin:6px 0"></div>
+      <label>Адрес релея (хост:порт)</label>
+      <input id="vl-relay" placeholder="203.0.113.10:4780" autocomplete="off">
+      <label>Имя виртуальной сети (одинаковое на всех устройствах)</label>
+      <input id="vl-net" placeholder="domashnaya" autocomplete="off">
+      <label>Токен сети</label>
+      <input id="vl-token" type="password" placeholder="одинаковый пароль у всех устройств сети" autocomplete="off">
+      <label>Пробросы портов (локальный порт → пир в виртуальной сети)</label>
+      <div id="vl-mappings"></div>
+      <div class="row" style="justify-content:flex-start">
+        <input id="vl-m-local" type="number" min="1" max="65535" placeholder="Лок. порт" style="width:92px">
+        <input id="vl-m-peer" placeholder="Пир: host или 10.77.0.2" style="flex:1;min-width:110px">
+        <input id="vl-m-peerport" type="number" min="1" max="65535" placeholder="Порт пира" style="width:92px">
+        <select id="vl-m-proto" style="width:74px"><option value="tcp">TCP</option><option value="udp">UDP</option></select>
+        <button class="btn secondary small" id="vl-m-add">+ Добавить</button>
+      </div>
+      <div class="row">
+        <button class="btn secondary" id="vl-off">Выключить сеть</button>
+        <button class="btn" id="vl-on">Включить виртуальную сеть</button>
+      </div>
     </div>
     <div class="row">
       <button class="btn secondary" id="set-close">Отмена</button>
@@ -384,9 +410,10 @@ function renderParticipants(){
     if(p.audio) badges.push("🎙");
     if(p.video) badges.push("📹");
     if(p.screen) badges.push("🖥");
+    const vipLine = p.vip ? ` · <span title="Виртуальный IP">${esc(p.vip)}</span>` : "";
     const pairedLine = p.paired
-      ? (p.online ? `<div class="sub">сопряжено</div>` : `<div class="sub off">сопряжено · не в сети</div>`)
-      : `<div class="sub off">${p.online?"подключён":"не в сети"}</div>`;
+      ? (p.online ? `<div class="sub">сопряжено${vipLine}</div>` : `<div class="sub off">сопряжено · не в сети${vipLine}</div>`)
+      : `<div class="sub off">${p.online?"подключён":"не в сети"}${vipLine}</div>`;
     d.innerHTML = `
       <div class="avatar" style="background:${colorFor(p.fp||p.name)}">${esc(initials(p.name))}
         <span class="dot ${p.online?"":"off"}"></span></div>
@@ -857,11 +884,69 @@ $("btn-disconnect").onclick=async()=>{
 };
 
 /* ================= настройки ================= */
-$("btn-settings").onclick=()=>{
+function openSettings(){
   $("set-name").value=S?.me?.name||"";
   $("host-settings-fields").classList.toggle("hidden", !isHostMode());
   if(isHostMode()){ $("set-datadir").value=localStorage.getItem("kb_datadir")||S.data_dir||""; $("set-port").value=S.port||4777; }
   $("settings-modal").classList.add("show");
+  fillVlanForm();
+}
+$("btn-settings").onclick=openSettings;
+$("btn-vlan-auth").onclick=openSettings;
+
+async function fillVlanForm(){
+  try{
+    const v = await api("/api/vlan/state");
+    $("vl-relay").value=v.relay_addr||"";
+    $("vl-net").value=v.net||"";
+    $("vl-token").value="";
+    $("vl-token").placeholder = v.has_token ? "сохранён (оставьте пустым, чтобы не менять)" : "одинаковый пароль у всех устройств сети";
+    const st=v.status||{};
+    $("vl-mappings").innerHTML="";
+    for(const m of (st.mappings||[])){
+      const row=document.createElement("div");
+      row.className="small-note";
+      row.innerHTML=`${esc(m.proto.toUpperCase())} ${m.local_port} → ${esc(m.peer_vip)}:${m.peer_port} <button class="btn secondary small" data-vl-rm="${esc(m.id)}">убрать</button>`;
+      $("vl-mappings").appendChild(row);
+    }
+    const note=$("vlan-auth-note");
+    if(st.connected && st.my_vip){
+      $("vlan-status").innerHTML=`✓ Подключено к релею. Ваш виртуальный IP: <b>${esc(st.my_vip)}</b>. Устройств в сети: ${(st.peers||[]).length}.`;
+      if(note){ note.classList.remove("hidden"); note.textContent="Виртуальная сеть: вы в сети как "+st.my_vip; }
+    } else if(v.enabled){
+      $("vlan-status").textContent="Виртуальная сеть включена, подключение к релею "+(v.relay_addr||"")+" …";
+      if(note){ note.classList.remove("hidden"); note.textContent="Виртуальная сеть включена, подключение к релею…"; }
+    } else {
+      $("vlan-status").textContent="Виртуальная сеть выключена.";
+      note && note.classList.add("hidden");
+    }
+  }catch(e){ /* статус виртуальной сети необязателен */ }
+}
+$("vl-mappings").addEventListener("click", async e=>{
+  const id=e.target.getAttribute && e.target.getAttribute("data-vl-rm");
+  if(!id) return;
+  try{ await api("/api/vlan/mapping/remove",{id}); toast("Проброс убран"); fillVlanForm(); refreshState(); }
+  catch(err){ toast(err.message,5000); }
+});
+$("vl-on").onclick=async()=>{
+  try{
+    await api("/api/vlan/enable",{relay_addr:$("vl-relay").value.trim(), net:$("vl-net").value.trim(), token:$("vl-token").value});
+    toast("Виртуальная сеть включается…");
+    setTimeout(()=>{ fillVlanForm(); refreshState(); },1200);
+  }catch(e){ toast(e.message,5000); }
+};
+$("vl-off").onclick=async()=>{
+  try{ await api("/api/vlan/disable",{}); toast("Виртуальная сеть выключена"); fillVlanForm(); refreshState(); }
+  catch(e){ toast(e.message,5000); }
+};
+$("vl-m-add").onclick=async()=>{
+  try{
+    await api("/api/vlan/mapping/add",{
+      local_port:parseInt($("vl-m-local").value,10), peer_vip:$("vl-m-peer").value.trim(),
+      peer_port:parseInt($("vl-m-peerport").value,10), proto:$("vl-m-proto").value});
+    $("vl-m-local").value=""; $("vl-m-peer").value=""; $("vl-m-peerport").value="";
+    toast("Проброс добавлен"); fillVlanForm(); refreshState();
+  }catch(e){ toast(e.message,5000); }
 };
 $("set-close").onclick=()=>$("settings-modal").classList.remove("show");
 $("set-save").onclick=async()=>{

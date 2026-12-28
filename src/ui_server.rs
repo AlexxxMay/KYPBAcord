@@ -186,6 +186,10 @@ fn route(stream: &mut TcpStream, req: &Req, state: &Arc<AppState>) {
         respond_json(stream, 200, &hist);
         return;
     }
+    if req.method == "GET" && path == "/api/vlan/state" {
+        respond_json(stream, 200, &vlan_public(state));
+        return;
+    }
     if req.method == "GET" && path == "/api/events" {
         handle_sse(stream, state);
         return;
@@ -311,7 +315,7 @@ fn dispatch_post(path: &str, v: &Json, state: &Arc<AppState>) -> (u16, Json) {
             state.set_has_host_config(true);
             let dir = data_dir_from(v);
             match crate::host::start_host(state.clone(), cfg, dir) {
-                Ok(_) => (200, ok()),
+                Ok(_) => { ensure_overlay_role(state); (200, ok()) }
                 Err(e) => (500, err(&e)),
             }
         }
@@ -326,7 +330,7 @@ fn dispatch_post(path: &str, v: &Json, state: &Arc<AppState>) -> (u16, Json) {
             if !crate::sha256::ct_eq(&pwk, &cfg.pwk) { return (401, err("Неверный пароль хоста")); }
             let dir = data_dir_from(v);
             match crate::host::start_host(state.clone(), cfg, dir) {
-                Ok(_) => (200, ok()),
+                Ok(_) => { ensure_overlay_role(state); (200, ok()) }
                 Err(e) => (500, err(&e)),
             }
         }
@@ -570,6 +574,38 @@ fn dispatch_post(path: &str, v: &Json, state: &Arc<AppState>) -> (u16, Json) {
                 Mode::Off => (409, err("Не подключено")),
             }
         }
+        "/api/vlan/enable" => vlan_enable(v, state),
+        "/api/vlan/disable" => {
+            state.stop_overlay();
+            if let Some(mut vc) = crate::overlay::load_vlan_config() {
+                vc.enabled = false;
+                let _ = crate::overlay::save_vlan_config(&vc);
+            }
+            (200, ok())
+        }
+        "/api/vlan/mapping/add" => {
+            let ov = match state.overlay() {
+                Some(o) => o,
+                None => return (409, err("Сначала включите виртуальную сеть")),
+            };
+            match parse_mapping(v) {
+                Ok(m) => match ov.add_mapping(m) {
+                    Ok(()) => { let _ = crate::overlay::save_vlan_config(&ov.config()); (200, ok()) }
+                    Err(e) => (400, err(&e)),
+                },
+                Err(e) => (400, err(&e)),
+            }
+        }
+        "/api/vlan/mapping/remove" => {
+            let ov = match state.overlay() {
+                Some(o) => o,
+                None => return (409, err("Виртуальная сеть не включена")),
+            };
+            if ov.remove_mapping(&gs(v, "id")) {
+                let _ = crate::overlay::save_vlan_config(&ov.config());
+                (200, ok())
+            } else { (404, err("Проброс не найден")) }
+        }
         _ => (404, err("Неизвестная команда")),
     }
 }
@@ -585,4 +621,110 @@ fn data_dir_from(v: &Json) -> std::path::PathBuf {
     } else {
         std::path::PathBuf::from(d.trim())
     }
+}
+
+
+fn vlan_role_for(state: &AppState) -> &'static str {
+    if state.mode() == Mode::Host { "host" } else { "peer" }
+}
+
+fn vlan_display_name(state: &AppState) -> String {
+    let mn = state.me_name();
+    if !mn.trim().is_empty() { return mn; }
+    if let Some(c) = crate::store::load_host_config() { if !c.name.trim().is_empty() { return c.name; } }
+    if let Some(c) = crate::client::load_client_config() { if !c.my_name.trim().is_empty() { return c.my_name; } }
+    "KYPBAcord".to_string()
+}
+
+/// Если оверлей запущен не в той роли (устройство стало хостом) — перезапустить с ролью хоста.
+fn ensure_overlay_role(state: &Arc<AppState>) {
+    if state.mode() != Mode::Host { return; }
+    if let Some(ov) = state.overlay() {
+        if ov.role() != "host" {
+            let mut vc = ov.config();
+            vc.role = "host".to_string();
+            let _ = crate::overlay::save_vlan_config(&vc);
+            state.start_overlay(crate::overlay::OverlayConfig {
+                relay_addr: vc.relay_addr.clone(), net: vc.net.clone(), token_key: vc.token_key.clone(),
+                role: "host".to_string(), display_name: vlan_display_name(state), vip_req: None,
+            }, vc.mappings.clone());
+        }
+    }
+}
+
+fn vlan_public(state: &AppState) -> Json {
+    let saved = crate::overlay::load_vlan_config();
+    let ov = state.overlay();
+    let (relay_addr, net, role, has_token, enabled) = match &saved {
+        Some(c) => (c.relay_addr.clone(), c.net.clone(), c.role.clone(), !c.token_key.is_empty(), c.enabled),
+        None => (String::new(), String::new(), String::new(), false, false),
+    };
+    Json::obj(vec![
+        ("enabled", crate::json::b(enabled || ov.is_some())),
+        ("relay_addr", s(&relay_addr)),
+        ("net", s(&net)),
+        ("role", s(&role)),
+        ("has_token", crate::json::b(has_token)),
+        ("status", state.vlan_status().to_json()),
+    ])
+}
+
+fn parse_mapping(v: &Json) -> Result<crate::overlay::MappingCfg, String> {
+    let local_port = gi(v, "local_port");
+    let peer_port = gi(v, "peer_port");
+    let peer_vip = gs(v, "peer_vip").trim().to_string();
+    let proto = gs(v, "proto").trim().to_lowercase();
+    let proto = if proto.is_empty() { "tcp".to_string() } else { proto };
+    if !(1..=65535).contains(&local_port) { return Err("Некорректный локальный порт".into()); }
+    if !(1..=65535).contains(&peer_port) { return Err("Некорректный порт пира".into()); }
+    if peer_vip != "host" && crate::vlan::vip_from_string(&peer_vip).is_none() {
+        return Err("Пир должен быть виртуальным IP (10.77.0.x) или словом host".into());
+    }
+    if proto != "tcp" && proto != "udp" { return Err("Протокол должен быть tcp или udp".into()); }
+    Ok(crate::overlay::MappingCfg { local_port: local_port as u16, peer_vip, peer_port: peer_port as u16, proto })
+}
+
+fn vlan_enable(v: &Json, state: &Arc<AppState>) -> (u16, Json) {
+    let mut relay_addr = gs(v, "relay_addr").trim().to_string();
+    let net = gs(v, "net").trim().to_string();
+    let token = gs(v, "token");
+    if relay_addr.is_empty() { return (400, err("Укажите адрес релея (хост:порт)")); }
+    if !relay_addr.contains(':') { relay_addr = format!("{}:{}", relay_addr, crate::vlan::RELAY_PORT); }
+    if !crate::vlan::valid_net_name(&net) { return (400, err("Имя сети: до 32 символов, только буквы, цифры, '-' и '_'")); }
+    let saved = crate::overlay::load_vlan_config();
+    let token_key: Vec<u8> = if !token.trim().is_empty() {
+        crate::vlan::relay_token_key(token.trim()).to_vec()
+    } else if let Some(c) = &saved {
+        if c.relay_addr == relay_addr && c.net == net { c.token_key.clone() } else { Vec::new() }
+    } else { Vec::new() };
+    let role = vlan_role_for(state).to_string();
+    let mut mappings: Vec<crate::overlay::MappingCfg> = Vec::new();
+    if let Some(arr) = v.get("mappings").and_then(|x| x.as_arr()) {
+        for m in arr {
+            match parse_mapping(m) {
+                Ok(cfg) => mappings.push(cfg),
+                Err(e) => return (400, err(&e)),
+            }
+        }
+    } else if let Some(c) = &saved {
+        mappings = c.mappings.clone();
+    }
+    if role == "peer" && !mappings.iter().any(|m| m.local_port == crate::proto::DEFAULT_HOST_PORT && m.peer_vip == "host") {
+        // чтобы подключение к хосту работало по обычному адресу 127.0.0.1:4777
+        mappings.push(crate::overlay::MappingCfg {
+            local_port: crate::proto::DEFAULT_HOST_PORT, peer_vip: "host".to_string(),
+            peer_port: crate::proto::DEFAULT_HOST_PORT, proto: "tcp".to_string(),
+        });
+    }
+    let vc = crate::overlay::VlanConfig {
+        enabled: true, relay_addr: relay_addr.clone(), net: net.clone(),
+        token_key: token_key.clone(), role: role.clone(), mappings: mappings.clone(),
+    };
+    if let Err(e) = crate::overlay::save_vlan_config(&vc) {
+        return (500, err(&format!("Не удалось сохранить настройки виртуальной сети: {}", e)));
+    }
+    state.start_overlay(crate::overlay::OverlayConfig {
+        relay_addr, net, token_key, role, display_name: vlan_display_name(state), vip_req: None,
+    }, mappings);
+    (200, ok())
 }

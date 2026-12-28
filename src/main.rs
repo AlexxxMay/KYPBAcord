@@ -11,13 +11,16 @@ mod chacha;
 mod client;
 mod host;
 mod json;
+mod overlay;
 mod platform;
+mod relay;
 mod proto;
 mod sha256;
 mod state;
 mod store;
 mod ui_server;
 mod util;
+mod vlan;
 mod x25519;
 
 pub const VERSION: &str = "0.0.1";
@@ -39,6 +42,14 @@ const USAGE: &str = r#"KYPBAcord 0.0.1 — аудио/видеозвонки, д
   --ui-bind 127.0.0.1   адрес интерфейса (--lan-ui = 0.0.0.0, только доверенная сеть!)
   --config-dir D        каталог настроек этого устройства
   --no-browser          не открывать браузер автоматически
+
+Виртуальная локальная сеть (сопряжение через интернет):
+  --relay [--relay-port 4780] [--relay-token T]
+                        запустить релей виртуальной сети (коммутатор) на этой машине
+  --vlan-relay АДРЕС    адрес релея, напр. 203.0.113.10:4780
+  --vlan-net ИМЯ        имя виртуальной сети (одинаковое на всех устройствах)
+  --vlan-token T        токен сети (одинаковый на всех устройствах; хранится только его хэш)
+  --vlan "4777:host:4777"  проброс порта: локальный:пир:порт_пира (можно через запятую)
   --check               самопроверка криптографии и выход
   --version, --help
 
@@ -142,6 +153,22 @@ fn main() {
         std::process::exit(self_test());
     }
 
+    // Режим релея виртуальной сети: отдельный процесс-коммутатор, интерфейс не нужен.
+    if args.has("relay") {
+        let port: u16 = args.get("relay-port").and_then(|p| p.parse().ok()).unwrap_or(vlan::RELAY_PORT);
+        let token = args.get("relay-token").map(|s| s.to_string())
+            .or_else(|| std::env::var("KYPBACORD_RELAY_TOKEN").ok())
+            .filter(|s| !s.is_empty());
+        let cfg = relay::RelayConfig { port, token_key: token.as_deref().map(vlan::relay_token_key) };
+        if token.is_none() {
+            eprintln!("ВНИМАНИЕ: релей без токена открыт для всех. Рекомендуется --relay-token.");
+        }
+        match relay::serve_relay(cfg) {
+            Ok(()) => std::process::exit(0),
+            Err(e) => { eprintln!("{}", e); std::process::exit(1); }
+        }
+    }
+
     let state = state::AppState::new();
     let data_dir = args.get("data-dir").map(|s| std::path::PathBuf::from(s));
 
@@ -226,6 +253,17 @@ fn main() {
         }
     }
 
+    // Виртуальная локальная сеть: CLI-флаги имеют приоритет, иначе — сохранённая конфигурация.
+    apply_vlan_cli(&args, &state);
+    if state.overlay().is_none() {
+        if let Some(vc) = overlay::load_vlan_config() {
+            if vc.enabled && !vc.relay_addr.is_empty() && !vc.net.is_empty() {
+                let role = if state.mode() == state::Mode::Host || vc.role == "host" { "host" } else { "peer" };
+                start_overlay_from(&state, &vc, role);
+            }
+        }
+    }
+
     let ui_port: u16 = args.get("ui-port").and_then(|p| p.parse().ok()).unwrap_or(proto::DEFAULT_UI_PORT);
     let bind = if args.has("lan-ui") {
         "0.0.0.0".to_string()
@@ -241,4 +279,64 @@ fn main() {
         eprintln!("Не удалось запустить интерфейс: {}", e);
         std::process::exit(1);
     }
+}
+
+
+/// Имя устройства для регистрации в виртуальной сети.
+fn vlan_display_name(state: &state::AppState) -> String {
+    let mn = state.me_name();
+    if !mn.trim().is_empty() { return mn; }
+    if let Some(c) = store::load_host_config() { if !c.name.trim().is_empty() { return c.name; } }
+    if let Some(c) = client::load_client_config() { if !c.my_name.trim().is_empty() { return c.my_name; } }
+    "KYPBAcord".to_string()
+}
+
+/// Запуск оверлея по сохранённой конфигурации виртуальной сети.
+fn start_overlay_from(state: &std::sync::Arc<state::AppState>, vc: &overlay::VlanConfig, role: &str) {
+    let cfg = overlay::OverlayConfig {
+        relay_addr: vc.relay_addr.clone(),
+        net: vc.net.clone(),
+        token_key: vc.token_key.clone(),
+        role: role.to_string(),
+        display_name: vlan_display_name(state),
+        vip_req: None,
+    };
+    state.start_overlay(cfg, vc.mappings.clone());
+}
+
+/// CLI: --vlan-relay/--vlan-net/--vlan-token/--vlan "local:peer:port[,..]" — сохранить и запустить оверлей.
+fn apply_vlan_cli(args: &Args, state: &std::sync::Arc<state::AppState>) {
+    let relay = args.get("vlan-relay");
+    let net = args.get("vlan-net");
+    let token = args.get("vlan-token");
+    let mapping_s = args.get("vlan");
+    if relay.is_none() && net.is_none() && token.is_none() && mapping_s.is_none() {
+        return;
+    }
+    let mut vc = overlay::load_vlan_config().unwrap_or(overlay::VlanConfig {
+        enabled: false, relay_addr: String::new(), net: String::new(), token_key: Vec::new(), role: String::new(), mappings: Vec::new(),
+    });
+    if let Some(r) = relay { vc.relay_addr = r.to_string(); }
+    if let Some(n) = net { vc.net = n.to_string(); }
+    if let Some(tok) = token { if !tok.is_empty() { vc.token_key = vlan::relay_token_key(tok).to_vec(); } }
+    if let Some(ms) = mapping_s {
+        let mut maps = Vec::new();
+        for part in ms.split(',') {
+            let p: Vec<&str> = part.trim().split(':').collect();
+            if p.len() == 3 {
+                if let (Ok(lp), Ok(pp)) = (p[0].parse::<u16>(), p[2].parse::<u16>()) {
+                    maps.push(overlay::MappingCfg { local_port: lp, peer_vip: p[1].to_string(), peer_port: pp, proto: "tcp".to_string() });
+                }
+            }
+        }
+        if !maps.is_empty() { vc.mappings = maps; }
+    }
+    vc.enabled = true;
+    let role = if state.mode() == state::Mode::Host { "host" } else { "peer" };
+    vc.role = role.to_string();
+    if let Err(e) = overlay::save_vlan_config(&vc) {
+        eprintln!("Не удалось сохранить настройки виртуальной сети: {}", e);
+        return;
+    }
+    start_overlay_from(state, &vc, role);
 }

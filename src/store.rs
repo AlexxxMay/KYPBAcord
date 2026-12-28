@@ -59,6 +59,7 @@ pub struct Paired {
     pub token_key: Vec<u8>, // SHA256(token) — сырой токен хранится только на устройстве клиента
     pub added: u64,
     pub last_seen: u64,
+    pub vip: Option<String>, // виртуальный IP участника в виртуальной сети, если используется
 }
 
 pub fn load_paired() -> Vec<Paired> {
@@ -79,6 +80,7 @@ pub fn load_paired() -> Vec<Paired> {
                         token_key: tkv,
                         added: d.get("added").and_then(|x| x.as_i64()).unwrap_or(0) as u64,
                         last_seen: d.get("last_seen").and_then(|x| x.as_i64()).unwrap_or(0) as u64,
+                        vip: d.get("vip").and_then(|x| x.as_str()).map(|x| x.to_string()),
                     });
                 }
             }
@@ -88,13 +90,17 @@ pub fn load_paired() -> Vec<Paired> {
 }
 
 pub fn save_paired(list: &[Paired]) -> std::io::Result<()> {
-    let devices = Json::Arr(list.iter().map(|p| Json::obj(vec![
-        ("fp", s(&p.fp)),
-        ("name", s(&p.name)),
-        ("token_key", s(&crate::util::b64_encode(&p.token_key))),
-        ("added", crate::json::i(p.added as i64)),
-        ("last_seen", crate::json::i(p.last_seen as i64)),
-    ])).collect());
+    let devices = Json::Arr(list.iter().map(|p| {
+        let mut f = vec![
+            ("fp", s(&p.fp)),
+            ("name", s(&p.name)),
+            ("token_key", s(&crate::util::b64_encode(&p.token_key))),
+            ("added", crate::json::i(p.added as i64)),
+            ("last_seen", crate::json::i(p.last_seen as i64)),
+        ];
+        if let Some(v) = &p.vip { f.push(("vip", s(v))); }
+        Json::obj(f)
+    }).collect());
     let v = Json::obj(vec![("v", crate::json::i(1)), ("devices", devices)]);
     crate::platform::atomic_write(&paired_path(), crate::json::to_string(&v).as_bytes())
 }

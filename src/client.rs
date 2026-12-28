@@ -266,9 +266,32 @@ impl ClientCore {
         self.state.set_uplink(None);
     }
 
+}
+
+/// Подключение к хосту: если адрес — виртуальный IP сети (10.77.0.x) или слово "host",
+/// соединение идёт через оверлей виртуальной сети; иначе — обычное TCP-подключение.
+fn dial_cfg_addr(state: &AppState, addr: &str) -> std::io::Result<TcpStream> {
+    let (host, port) = match addr.rsplit_once(':') {
+        Some((h, p)) if p.parse::<u16>().is_ok() => (h.to_string(), p.parse::<u16>().unwrap()),
+        _ => (addr.to_string(), crate::proto::DEFAULT_HOST_PORT),
+    };
+    let is_vip = crate::vlan::vip_from_string(&host).is_some();
+    if is_vip || host == "host" {
+        if let Some(ov) = state.overlay() {
+            if let Some(s) = ov.dial(&host, port) {
+                return Ok(s);
+            }
+        }
+        return Err(std::io::Error::new(std::io::ErrorKind::NotConnected,
+            "Виртуальная сеть недоступна: включите её в настройках и дождитесь адреса 10.77.0.x"));
+    }
+    TcpStream::connect(addr)
+}
+
+impl ClientCore {
     fn connect_once(&self, cfg: &ClientConfig) -> Outcome {
         let state = self.state.clone();
-        let mut stream = match TcpStream::connect(&cfg.addr) {
+        let mut stream = match dial_cfg_addr(&state, &cfg.addr) {
             Ok(s) => s,
             Err(e) => return Outcome::Retryable(format!("Хост недоступен ({}): {}", cfg.addr, e)),
         };
@@ -645,6 +668,7 @@ fn parse_participants(arr: &[Json]) -> Vec<Participant> {
             video: p.get("video").and_then(|x| x.as_bool()).unwrap_or(false),
             screen: p.get("screen").and_then(|x| x.as_bool()).unwrap_or(false),
             screen_label: p.get("screen_label").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+            vip: p.get("vip").and_then(|x| x.as_str()).unwrap_or("").to_string(),
         })
     }).collect()
 }

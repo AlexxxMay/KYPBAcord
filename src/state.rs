@@ -24,6 +24,7 @@ pub struct Participant {
     pub video: bool,
     pub screen: bool,
     pub screen_label: String,
+    pub vip: String, // виртуальный IP в виртуальной сети (10.77.0.x), пусто если виртуальная сеть не используется
 }
 
 impl Participant {
@@ -38,6 +39,7 @@ impl Participant {
             ("video", crate::json::b(self.video)),
             ("screen", crate::json::b(self.screen)),
             ("screen_label", s(&self.screen_label)),
+            ("vip", s(&self.vip)),
         ])
     }
 }
@@ -51,6 +53,59 @@ pub struct PendingInfo {
 
 #[derive(Clone, PartialEq)]
 pub enum Mode { Off, Host, Client }
+
+#[derive(Clone, Debug)]
+pub struct VlanPeerInfo {
+    pub vip: String,
+    pub name: String,
+    pub role: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct VlanMappingInfo {
+    pub id: String,
+    pub local_port: u16,
+    pub peer_vip: String,
+    pub peer_port: u16,
+    pub proto: String,
+}
+
+/// Статус виртуальной локальной сети (оверлей через релей) для UI.
+#[derive(Clone, Debug)]
+pub struct VlanStatus {
+    pub enabled: bool,
+    pub connected: bool,
+    pub relay_addr: String,
+    pub net: String,
+    pub my_vip: String,
+    pub peers: Vec<VlanPeerInfo>,
+    pub mappings: Vec<VlanMappingInfo>,
+}
+
+impl Default for VlanStatus {
+    fn default() -> Self {
+        VlanStatus { enabled: false, connected: false, relay_addr: String::new(), net: String::new(), my_vip: String::new(), peers: Vec::new(), mappings: Vec::new() }
+    }
+}
+
+impl VlanStatus {
+    pub fn to_json(&self) -> Json {
+        Json::obj(vec![
+            ("enabled", crate::json::b(self.enabled)),
+            ("connected", crate::json::b(self.connected)),
+            ("relay_addr", s(&self.relay_addr)),
+            ("net", s(&self.net)),
+            ("my_vip", s(&self.my_vip)),
+            ("peers", Json::Arr(self.peers.iter().map(|p| Json::obj(vec![
+                ("vip", s(&p.vip)), ("name", s(&p.name)), ("role", s(&p.role)),
+            ])).collect())),
+            ("mappings", Json::Arr(self.mappings.iter().map(|m| Json::obj(vec![
+                ("id", s(&m.id)), ("local_port", crate::json::i(m.local_port as i64)),
+                ("peer_vip", s(&m.peer_vip)), ("peer_port", crate::json::i(m.peer_port as i64)), ("proto", s(&m.proto)),
+            ])).collect())),
+        ])
+    }
+}
 
 pub enum Uplink {
     Host(Arc<crate::host::HostCore>),
@@ -67,6 +122,7 @@ struct Inner {
     last_error: String,
     data_dir: String,
     port: u16,
+    vlan: VlanStatus,
     saved_host: String,   // адрес хоста из сохранённого сопряжения (для экрана «автоподключение»)
     saved_login: String,
     has_saved_pairing: bool,
@@ -100,6 +156,7 @@ pub struct AppState {
     pub hub: Hub,
     uplink: Mutex<Option<Uplink>>,
     client_core: Mutex<Option<Arc<crate::client::ClientCore>>>,
+    overlay: Mutex<Option<Arc<crate::overlay::Overlay>>>,
     pub ui_token: String,
 }
 
@@ -121,6 +178,7 @@ impl AppState {
                 pending: Vec::new(),
                 status: "off".to_string(),
                 last_error: String::new(),
+                vlan: VlanStatus::default(),
                 data_dir: String::new(),
                 port: cfg.map(|c| c.port).unwrap_or(crate::proto::DEFAULT_HOST_PORT),
                 saved_host,
@@ -132,6 +190,7 @@ impl AppState {
             hub: Hub::new(),
             uplink: Mutex::new(None),
             client_core: Mutex::new(None),
+            overlay: Mutex::new(None),
             ui_token: crate::util::hex_encode(&crate::util::random_bytes(32)),
         })
     }
@@ -174,6 +233,15 @@ impl AppState {
         self.hub.publish_state();
     }
     pub fn set_data_dir(&self, dir: &str) { self.inner.lock().unwrap().data_dir = dir.to_string(); }
+    pub fn set_vlan_status(&self, st: VlanStatus) {
+        self.inner.lock().unwrap().vlan = st;
+        self.hub.publish_state();
+    }
+    pub fn vlan_status(&self) -> VlanStatus { self.inner.lock().unwrap().vlan.clone() }
+    pub fn reset_vlan_status(&self) {
+        self.inner.lock().unwrap().vlan = VlanStatus::default();
+        self.hub.publish_state();
+    }
     pub fn set_port(&self, port: u16) { self.inner.lock().unwrap().port = port; }
     pub fn mark_stopped(&self) {
         let mut g = self.inner.lock().unwrap();
@@ -211,6 +279,25 @@ impl AppState {
     }
     pub fn client_core(&self) -> Option<Arc<crate::client::ClientCore>> {
         self.client_core.lock().unwrap().clone()
+    }
+
+    pub fn overlay(&self) -> Option<Arc<crate::overlay::Overlay>> {
+        self.overlay.lock().unwrap().clone()
+    }
+
+    /// Запустить оверлей виртуальной сети (предыдущий останавливается).
+    pub fn start_overlay(self: &Arc<Self>, cfg: crate::overlay::OverlayConfig, mappings: Vec<crate::overlay::MappingCfg>) {
+        if let Some(old) = self.overlay.lock().unwrap().take() { old.stop(); }
+        let ov = crate::overlay::Overlay::start(self.clone(), cfg, mappings);
+        *self.overlay.lock().unwrap() = Some(ov);
+    }
+
+    pub fn stop_overlay(&self) {
+        if let Some(old) = self.overlay.lock().unwrap().take() {
+            old.stop();
+        } else {
+            self.reset_vlan_status();
+        }
     }
 
     pub fn host_core(&self) -> Option<Arc<crate::host::HostCore>> {
@@ -251,6 +338,7 @@ impl AppState {
             ("has_saved_pairing", crate::json::b(g.has_saved_pairing)),
             ("saved_host", s(&g.saved_host)),
             ("saved_login", s(&g.saved_login)),
+            ("virtual_lan", g.vlan.to_json()),
             ("max_participants", crate::json::i(crate::proto::MAX_PARTICIPANTS as i64)),
             ("max_file_size", crate::json::i(crate::proto::MAX_FILE_SIZE as i64)),
         ])

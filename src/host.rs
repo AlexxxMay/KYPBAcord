@@ -297,7 +297,7 @@ fn handle_conn(mut stream: TcpStream, addr: SocketAddr, core: Arc<HostCore>) {
         let token_key = crate::sha256::sha256(&token_raw).to_vec();
         {
             let mut list = core.paired.lock().unwrap();
-            list.push(Paired { fp: fp.clone(), name: name.clone(), token_key, added: crate::util::unix_secs(), last_seen: crate::util::unix_secs() });
+            list.push(Paired { fp: fp.clone(), name: name.clone(), token_key, added: crate::util::unix_secs(), last_seen: crate::util::unix_secs(), vip: None });
             let _ = crate::store::save_paired(&list);
         }
         core.register_peer(&fp, &name, tx.clone(), &conn_id);
@@ -389,8 +389,9 @@ impl HostCore {
         let paired = self.paired.lock().unwrap();
         let peers = self.peers.lock().unwrap();
         let call = self.call.lock().unwrap();
+        let host_vip = self.state.overlay().and_then(|o| o.my_vip()).map(crate::vlan::vip_to_string).unwrap_or_default();
         let mut out = vec![Participant {
-            fp: "host".to_string(), name: cfg.name.clone(), is_host: true, paired: true, online: true,
+            fp: "host".to_string(), name: cfg.name.clone(), is_host: true, paired: true, online: true, vip: host_vip,
             audio: call.get("host").map(|c| c.audio).unwrap_or(false),
             video: call.get("host").map(|c| c.video).unwrap_or(false),
             screen: call.get("host").map(|c| c.screen).unwrap_or(false),
@@ -405,6 +406,7 @@ impl HostCore {
                 is_host: false,
                 paired: true,
                 online,
+                vip: rec.vip.clone().unwrap_or_default(),
                 audio: cs.map(|c| c.audio).unwrap_or(false),
                 video: cs.map(|c| c.video).unwrap_or(false),
                 screen: cs.map(|c| c.screen).unwrap_or(false),
