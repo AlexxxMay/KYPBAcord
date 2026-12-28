@@ -1,6 +1,6 @@
 [package]
 name = "kypbacord"
-version = "0.0.1"
+version = "0.0.2"
 edition = "2021"
 rust-version = "1.74"
 description = "KYPBAcord — private self-hosted audio calls, video/screen sharing and chat (Rust, std-only core)"
