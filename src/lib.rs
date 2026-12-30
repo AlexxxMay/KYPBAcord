@@ -9,6 +9,7 @@
 pub mod android;
 pub mod chacha;
 pub mod client;
+pub mod discovery;
 pub mod host;
 pub mod json;
 pub mod overlay;
@@ -24,4 +25,4 @@ pub mod util;
 pub mod vlan;
 pub mod x25519;
 
-pub const VERSION: &str = "0.0.4";
+pub const VERSION: &str = "0.0.5";

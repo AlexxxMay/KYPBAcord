@@ -56,7 +56,18 @@ s, v = api(host_ui, htok, "/api/host/create", {"login":"owner","name":"Хозя�
 assert s == 200 and v.get("ok"), (s, v)
 print("host created+started")
 
-s, v = api(client_ui, ctok, "/api/connect", {"addr":f"127.0.0.1:{host_port}","login":"owner","password":"secret123","name":"Алиса"})
+# автопоиск: клиент должен увидеть хост по маяку локальной сети
+wait_for(lambda: any(d.get("addr","").endswith(f":{host_port}") for d in state(client_ui, ctok).get("discovered_hosts", [])), "discovered host via beacon", timeout=20)
+disc = [d for d in state(client_ui, ctok)["discovered_hosts"] if d["addr"].endswith(f":{host_port}")][0]
+print("discovered host:", disc)
+assert disc.get("login") == "owner", disc
+
+# код-приглашение хоста
+s, v = api(host_ui, htok, "/api/invite")
+assert s == 200 and v.get("ok") and v.get("code","").startswith("kypbacord://join?") and "addr=" in v["code"], (s, v)
+print("invite code OK:", v["code"][:80] + "...")
+
+s, v = api(client_ui, ctok, "/api/connect", {"addr":disc["addr"],"login":"owner","password":"secret123","name":"Алиса"})
 assert s == 200 and v.get("ok"), (s, v)
 wait_for(lambda: state(host_ui, htok)["pending"], "pending approval")
 pend = state(host_ui, htok)["pending"][0]

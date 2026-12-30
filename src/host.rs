@@ -86,8 +86,22 @@ pub fn start_host(state: Arc<AppState>, cfg: HostConfig, data_dir: PathBuf) -> R
     state.clear_error();
     let c2 = core.clone();
     std::thread::spawn(move || accept_loop(listener, c2));
+    // Маяк автопоиска: участники в локальной сети увидят этот хост в списке.
+    crate::discovery::spawn_broadcaster(core.clone());
     eprintln!("[kypbacord] Хост «{}» слушает порт {} (TCP), данные: {}", host_name, port, data_dir.display());
     Ok(core)
+}
+
+impl HostCore {
+    pub fn is_stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+
+    /// Данные для маяка автопоиска: (имя, логин, порт).
+    pub fn advertised(&self) -> (String, String, u16) {
+        let c = self.cfg.lock().unwrap();
+        (c.name.clone(), c.login.clone(), c.port)
+    }
 }
 
 pub fn stop_host(core: &HostCore) {

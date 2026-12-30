@@ -5,7 +5,7 @@
   #define SourceExe "..\..\target\release\kypbacord.exe"
 #endif
 #ifndef AppVersion
-  #define AppVersion "0.0.4"
+  #define AppVersion "0.0.5"
 #endif
 
 [Setup]

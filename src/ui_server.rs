@@ -197,6 +197,10 @@ fn route(stream: &mut TcpStream, req: &Req, state: &Arc<AppState>) {
         respond_json(stream, 200, &hist);
         return;
     }
+    if req.method == "GET" && path == "/api/invite" {
+        respond_json(stream, 200, &invite_json(req, state));
+        return;
+    }
     if req.method == "GET" && path == "/api/vlan/state" {
         respond_json(stream, 200, &vlan_public(state));
         return;
@@ -738,4 +742,62 @@ fn vlan_enable(v: &Json, state: &Arc<AppState>) -> (u16, Json) {
         relay_addr, net, token_key, role, display_name: vlan_display_name(state), vip_req: None,
     }, mappings);
     (200, ok())
+}
+
+
+fn uri_encode(v: &str) -> String {
+    let mut out = String::new();
+    for b in v.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b':' => out.push(b as char),
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+/// Код-приглашение для участника: один копируемый текст вместо ручного ввода адреса,
+/// логина и (при включённой виртуальной сети) её настроек.
+/// Пароль сети добавляется только если хост ввёл его в диалог приглашения (?net_token=...).
+fn invite_json(req: &Req, state: &AppState) -> Json {
+    if state.mode() != Mode::Host {
+        return err("Код приглашения доступен, когда приложение работает хостом");
+    }
+    let login = crate::store::load_host_config().map(|c| c.login).unwrap_or_default();
+    let port = state.snapshot().get("port").and_then(|x| x.as_i64()).unwrap_or(crate::proto::DEFAULT_HOST_PORT as i64);
+    let vl = state.vlan_status();
+    let has_vlan = vl.connected && !vl.my_vip.is_empty();
+    let addr = if has_vlan {
+        format!("{}:{}", vl.my_vip, port)
+    } else {
+        format!("{}:{}", state.lan_addr(), port)
+    };
+    let mut params: Vec<(String, String)> = vec![
+        ("addr".to_string(), addr.clone()),
+        ("login".to_string(), login.clone()),
+    ];
+    if has_vlan {
+        if let Some(vc) = crate::overlay::load_vlan_config() {
+            if !vc.relay_addr.is_empty() {
+                params.push(("relay".to_string(), vc.relay_addr.clone()));
+            }
+            if !vc.net.is_empty() {
+                params.push(("net".to_string(), vc.net.clone()));
+            }
+        }
+        if let Some(tok) = req.query.get("net_token") {
+            if !tok.trim().is_empty() {
+                params.push(("token".to_string(), tok.trim().to_string()));
+            }
+        }
+    }
+    let query: Vec<String> = params.iter().map(|(k, v)| format!("{}={}", k, uri_encode(v))).collect();
+    let code = format!("kypbacord://join?{}", query.join("&"));
+    Json::obj(vec![
+        ("ok", crate::json::b(true)),
+        ("code", s(&code)),
+        ("addr", s(&addr)),
+        ("login", s(&login)),
+        ("has_vlan", crate::json::b(has_vlan)),
+    ])
 }

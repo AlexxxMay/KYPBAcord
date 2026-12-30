@@ -178,3 +178,30 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> std::io::Result<()> {
 pub fn ensure_dir(path: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(path)
 }
+
+// ---------- Сеть: локальный адрес и сокеты ----------
+
+/// Основной локальный IP этого устройства (IPv4): LAN-адрес исходящего интерфейса
+/// без отправки каких-либо пакетов (UDP-connect только выбирает маршрут).
+pub fn lan_ip() -> String {
+    let fallback = || "127.0.0.1".to_string();
+    let sock = match std::net::UdpSocket::bind("0.0.0.0:0") {
+        Ok(s) => s,
+        Err(_) => return fallback(),
+    };
+    if sock.connect("8.8.8.8:80").is_err() {
+        return fallback();
+    }
+    match sock.local_addr() {
+        Ok(a) => {
+            let ip = a.ip();
+            if ip.is_unspecified() || ip.is_loopback() {
+                fallback()
+            } else {
+                ip.to_string()
+            }
+        }
+        Err(_) => fallback(),
+    }
+}
+

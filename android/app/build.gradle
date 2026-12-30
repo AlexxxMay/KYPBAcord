@@ -10,8 +10,8 @@ android {
         applicationId "org.kypbacord.app"
         minSdk 26
         targetSdk 35
-        versionCode 4
-        versionName "0.0.4"
+        versionCode 5
+        versionName "0.0.5"
     }
 
     buildTypes {
@@ -20,7 +20,7 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {
-            // Отладочная подпись для 0.0.4: APK устанавливается напрямую (sideload).
+            // Отладочная подпись для 0.0.5: APK устанавливается напрямую (sideload).
         }
     }
     compileOptions {

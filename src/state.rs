@@ -112,6 +112,15 @@ pub enum Uplink {
     Peer(CmdTx), // клиент: канал писателю соединения с хостом
 }
 
+/// Хост, найденный маяком автопоиска в локальной сети.
+#[derive(Clone)]
+pub struct DiscoveredInfo {
+    pub name: String,
+    pub login: String,
+    pub addr: String, // IP:порт хоста
+    pub seen_ms: u64,
+}
+
 struct Inner {
     mode: Mode,
     me_name: String,
@@ -128,6 +137,8 @@ struct Inner {
     has_saved_pairing: bool,
     has_host_config: bool,
     stopped: bool,        // ручная остановка: не переподключаться
+    discovered: Vec<DiscoveredInfo>,
+    lan_addr: String,     // локальный IP этого устройства (для приглашений)
 }
 
 /// Рассылка событий браузерному UI этого устройства (SSE).
@@ -169,7 +180,7 @@ impl AppState {
             Some(c) => (c.addr.clone(), c.login.clone(), c.token_b64.is_some()),
             None => (String::new(), String::new(), false),
         };
-        Arc::new(AppState {
+        let state = Arc::new(AppState {
             inner: Mutex::new(Inner {
                 mode: Mode::Off,
                 me_name: String::new(),
@@ -186,13 +197,51 @@ impl AppState {
                 has_saved_pairing,
                 has_host_config,
                 stopped: false,
+                discovered: Vec::new(),
+                lan_addr: crate::platform::lan_ip(),
             }),
             hub: Hub::new(),
             uplink: Mutex::new(None),
             client_core: Mutex::new(None),
             overlay: Mutex::new(None),
             ui_token: crate::util::hex_encode(&crate::util::random_bytes(32)),
-        })
+        });
+        // Автопоиск хостов рядом — на протяжении всего жизненного цикла процесса.
+        crate::discovery::spawn_listener(state.clone());
+        state
+    }
+
+    pub fn lan_addr(&self) -> String {
+        self.inner.lock().unwrap().lan_addr.clone()
+    }
+
+    /// Запомнить хост, услышанный по маяку локальной сети (дедуп по адресу).
+    pub fn note_discovered(&self, name: &str, login: &str, addr: &str) {
+        let mut changed = false;
+        {
+            let mut g = self.inner.lock().unwrap();
+            let now = crate::util::unix_millis();
+            if let Some(d) = g.discovered.iter_mut().find(|d| d.addr == addr) {
+                if d.name != name || d.login != login {
+                    changed = true;
+                }
+                d.name = name.to_string();
+                d.login = login.to_string();
+                d.seen_ms = now;
+            } else {
+                g.discovered.push(DiscoveredInfo {
+                    name: name.to_string(),
+                    login: login.to_string(),
+                    addr: addr.to_string(),
+                    seen_ms: now,
+                });
+                changed = true;
+            }
+            g.discovered.retain(|d| now.saturating_sub(d.seen_ms) < 15_000);
+        }
+        if changed {
+            self.hub.publish_state();
+        }
     }
 
     pub fn mode(&self) -> Mode { self.inner.lock().unwrap().mode.clone() }
@@ -339,6 +388,15 @@ impl AppState {
             ("saved_host", s(&g.saved_host)),
             ("saved_login", s(&g.saved_login)),
             ("virtual_lan", g.vlan.to_json()),
+            ("lan_addr", s(&g.lan_addr)),
+            ("discovered_hosts", {
+                let now = crate::util::unix_millis();
+                let mut fresh: Vec<&DiscoveredInfo> = g.discovered.iter().filter(|d| now.saturating_sub(d.seen_ms) < 7_000).collect();
+                fresh.sort_by(|a, b| a.name.cmp(&b.name));
+                Json::Arr(fresh.iter().map(|d| Json::obj(vec![
+                    ("name", s(&d.name)), ("login", s(&d.login)), ("addr", s(&d.addr)),
+                ])).collect())
+            }),
             ("max_participants", crate::json::i(crate::proto::MAX_PARTICIPANTS as i64)),
             ("max_file_size", crate::json::i(crate::proto::MAX_FILE_SIZE as i64)),
         ])

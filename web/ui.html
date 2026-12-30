@@ -141,7 +141,47 @@
   .vl-peer{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--bg3);border:1px solid #232428;border-radius:8px;padding:6px 8px;margin:4px 0}
   .vl-peer-r{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
   .vl-ip{font-family:monospace;color:var(--accent)}
-  @media (max-width:820px){ aside.sidebar{width:190px;flex-basis:190px} .tile{width:46vw} }
+  @media (max-width:820px){
+    html,body{overflow-x:hidden}
+    /* шапка компактно переносится на две строки */
+    header.topbar{flex-wrap:wrap;padding:8px 10px;gap:8px}
+    header.topbar .room{font-size:16px}
+    .icon-btn{padding:8px 10px;font-size:13px}
+    /* участники — горизонтальная лента сверху, чат — на весь экран ниже */
+    main{flex-direction:column}
+    aside.sidebar{width:auto;flex:0 0 auto;max-height:176px;border-right:0;border-bottom:1px solid #232428;padding:8px 8px 4px}
+    aside.sidebar h3{margin:2px 4px 6px}
+    #pending-box{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+    .pending-card{flex:0 0 248px;margin:0}
+    #members{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px}
+    #members .member{flex:0 0 auto;background:var(--bg3);padding:6px 9px}
+    .member .name{font-size:13px}
+    .chat-col{min-height:0}
+    #messages{padding:12px}
+    .msg .avatar{width:34px;height:34px;flex-basis:34px}
+    .composer{padding:10px 10px 12px}
+    .tile{width:100%}
+    #video-area{padding:8px}
+    .share-panel .grid{grid-template-columns:1fr 1fr}
+    .modal{width:94vw!important;max-height:92vh;overflow-y:auto;padding:16px}
+    .vl-diagram{flex-direction:column}
+    .vl-arrow{transform:rotate(90deg);line-height:1}
+    .vl-node{width:100%}
+    .logo h1{font-size:34px}
+    #screen-auth{padding:14px;align-items:flex-start}
+    /* 16px в полях — браузеры телефона не увеличивают экран при фокусе */
+    input,select,textarea{font-size:16px}
+    .auth-tabs{display:flex;gap:8px;margin-bottom:14px}
+    .auth-tab{flex:1}
+    .disc-btn{display:block;width:100%;text-align:left;margin-top:6px}
+  }
+  @media (max-width:480px){
+    .status-badge{font-size:11px;padding:2px 7px}
+    .callbar .icon-btn{font-size:14px;padding:8px 9px}
+    .file-card{max-width:100%}
+    .profile-head{flex-direction:column;align-items:flex-start}
+    .logo p{font-size:14px}
+  }
 </style>
 </head>
 <body>
@@ -153,8 +193,12 @@
       <h1>KYPBA<span class="accent">cord</span></h1>
       <p>Приватные аудио- и видеозвонки, демонстрация экрана и чат — только между вашими устройствами, без сторонних серверов.</p>
     </div>
+    <div class="auth-tabs">
+      <button class="btn auth-tab" id="tab-join" type="button">👋 Подключиться к хосту</button>
+      <button class="btn auth-tab secondary" id="tab-host" type="button">🏠 Я хост</button>
+    </div>
     <div class="auth-cards">
-      <div class="card">
+      <div class="card" id="auth-card-host">
         <h2 id="host-title">Создать хост</h2>
         <p class="hint" id="host-hint">На этом устройстве будет чат: история и файлы хранятся в указанной папке. В чате — до 4 участников.</p>
         <div id="host-create-fields">
@@ -163,7 +207,11 @@
           <label>Логин хоста</label>
           <input id="hc-login" placeholder="Логин для подключения других" autocomplete="off">
           <label>Пароль хоста (не короче 8 символов)</label>
-          <input id="hc-password" type="password" placeholder="Пароль нужно будет вводить на других устройствах">
+          <div style="display:flex;gap:8px;align-items:center">
+            <input id="hc-password" type="password" placeholder="Пароль нужно будет вводить на других устройствах" style="flex:1">
+            <button class="btn secondary small" id="hc-gen-pass" type="button">🎲 Придумать</button>
+          </div>
+          <p class="small-note">Этот пароль спрашивают при входе на хост и при подключении участников. Запишите его и передайте участникам.</p>
           <label>Папка для хранения чата и файлов</label>
           <input id="hc-datadir" placeholder="Оставьте пустым — папка по умолчанию">
           <label>Порт хоста</label>
@@ -179,14 +227,20 @@
           <div class="row"><button class="btn" id="btn-host-login" style="width:100%">Войти как хост</button></div>
         </div>
       </div>
-      <div class="card">
+      <div class="card" id="auth-card-join">
         <h2>Подключиться к хосту</h2>
-        <p class="hint">На другом устройстве запущен KYPBAcord в режиме хоста. Введите его адрес, логин и пароль. Хост подтвердит подключение, после этого сопряжение будет автоматическим.</p>
+        <p class="hint">Самый простой способ — вставить <b>код подключения</b> от хоста (кнопка ниже или прямо в поле адреса): всё заполнится само. Или выберите хост из списка рядом. Хост подтвердит подключение, после этого сопряжение будет автоматическим.</p>
         <div id="saved-pairing" class="pair-banner hidden"></div>
         <div class="row"><button class="btn secondary hidden" id="btn-reconnect" style="width:100%">Подключиться автоматически (сохранённое сопряжение)</button></div>
-        <label>Адрес хоста</label>
-        <input id="cc-addr" placeholder="192.168.1.10:4777 или 10.77.0.1:4777 (виртуальная сеть)" autocomplete="off">
-        <p class="small-note">По локальной сети — обычный адрес. Через интернет — виртуальный адрес хоста из настроек виртуальной сети, например <b>10.77.0.1:4777</b>, или просто слово <b>host</b>.</p>
+        <label>Адрес хоста или код подключения</label>
+        <input id="cc-addr" placeholder="Код от хоста, адрес 192.168.1.10:4777 или 10.77.0.1:4777" autocomplete="off">
+        <div class="row" style="margin-top:8px"><button class="btn secondary small" id="btn-paste-invite" type="button" style="width:100%">📋 Вставить код подключения из буфера обмена</button></div>
+        <p class="small-note">Код от хоста (кнопка «🔗 Пригласить» у него) заполняет всё сам: адрес, логин и, при подключении через интернет, виртуальную сеть. Вручную также подходят обычный адрес, виртуальный <b>10.77.0.1:4777</b> или слово <b>host</b>.</p>
+        <div id="discovered-box" class="hidden">
+          <label>📡 Хосты рядом (локальная сеть)</label>
+          <div id="discovered-list"></div>
+          <p class="small-note">Видимые по Wi-Fi хосты KYPBAcord. Нажмите — адрес и логин подставятся сами.</p>
+        </div>
         <label>Логин хоста</label>
         <input id="cc-login" placeholder="Логин хоста" autocomplete="off">
         <label>Пароль хоста</label>
@@ -199,7 +253,7 @@
     <div id="auth-error" class="auth-error hidden"></div>
     <div class="row" style="margin-top:14px"><button class="btn secondary" id="btn-vlan-auth" style="width:100%">🌐 Виртуальная сеть: сопряжение с хостом через интернет</button></div>
     <p class="small-note hidden" id="vlan-auth-note" style="text-align:center;margin-top:8px"></p>
-    <p class="small-note" style="text-align:center;margin-top:16px">KYPBAcord 0.0.4 · шифрование ChaCha20-Poly1305 + X25519 · данные хранятся только на устройстве хоста</p>
+    <p class="small-note" style="text-align:center;margin-top:16px">KYPBAcord 0.0.5 · шифрование ChaCha20-Poly1305 + X25519 · данные хранятся только на устройстве хоста</p>
   </div>
 </div>
 
@@ -211,6 +265,7 @@
     <span class="status-badge" id="members-count"></span>
     <span class="status-badge hidden" id="vlan-badge" style="cursor:pointer" title="Виртуальная сеть: нажмите, чтобы открыть настройки">🌐</span>
     <div class="spacer"></div>
+    <button class="icon-btn hidden" id="btn-invite" title="Пригласить участника кодом подключения">🔗 Пригласить</button>
     <button class="icon-btn" id="btn-settings" title="Настройки">⚙ Настройки</button>
     <button class="icon-btn" id="btn-disconnect" title="Отключиться от чата">⏻ Отключиться</button>
   </header>
@@ -367,6 +422,27 @@
   </div>
 </div>
 
+<!-- модалка приглашения участника -->
+<div class="modal-bg" id="invite-modal">
+  <div class="modal">
+    <h3>🔗 Пригласить в чат</h3>
+    <p class="small-note">Отправьте участнику этот код любым способом — сообщением в мессенджере, по почте или покажите экран. Он вставит код в поле адреса при входе, и адрес с логином заполнятся сами — ничего печатать не нужно. Пароль хоста участник введёт отдельно, а подключение подтвердите вы (карточка слева).</p>
+    <div id="invite-vlan-box" class="hidden">
+      <label>Пароль виртуальной сети — для подключения через интернет</label>
+      <input id="invite-token" type="password" placeholder="тот же пароль сети, что на релеe" autocomplete="off">
+      <p class="small-note">Код с этим паролем сможет включить виртуальную сеть и найти вас через интернет. Отправляйте его только своим людям.</p>
+    </div>
+    <label>Код подключения</label>
+    <textarea id="invite-code" rows="4" readonly></textarea>
+    <div class="row">
+      <button class="btn secondary" id="invite-close">Закрыть</button>
+      <button class="btn secondary" id="invite-refresh">Обновить код</button>
+      <button class="btn secondary hidden" id="invite-share">Поделиться…</button>
+      <button class="btn" id="invite-copy">Копировать код</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <script>
@@ -421,8 +497,10 @@ async function refreshState(){
       if(!$("cc-addr").value) $("cc-addr").value = S.saved_host||"";
       if(!$("cc-login").value) $("cc-login").value = S.saved_login||"";
     } else { saved.classList.add("hidden"); rec.classList.add("hidden"); }
+    if(!authTab) setAuthTab(S.has_saved_pairing ? "join" : "host");
     stopAllMedia(); closeAllPcs();
     updateVlanUi();
+    renderDiscovered();
     return;
   }
   renderParticipants();
@@ -433,6 +511,11 @@ async function refreshState(){
   badge.textContent=txt; badge.className="status-badge "+cls;
   $("members-count").textContent = "Участников: " + (S.participants||[]).filter(p=>p.online).length + " / " + (S.max_participants||4);
   updateVlanUi();
+  $("btn-invite").classList.toggle("hidden", !isHostMode());
+  if(isHostMode() && !hostHintShown){
+    hostHintShown=true;
+    setTimeout(()=>toast("Вы — хост! Нажмите «🔗 Пригласить» вверху и отправьте код участникам 📨 — им не придётся ничего печатать.",7000),700);
+  }
   $("storage-note").textContent = isHostMode()
     ? "Файлы и история чата хранятся на этом устройстве в папке: " + (S.data_dir||"")
     : "Файлы хранятся на хосте; скачанные — в папке загрузок этого устройства.";
@@ -914,6 +997,7 @@ $("btn-host-login").onclick=async()=>{
   catch(e){ authErr(e.message); }
 };
 $("btn-connect").onclick=async()=>{
+  applyInviteString($("cc-addr").value); // вдруг там код подключения — разобрать до чтения полей
   const body={ addr:$("cc-addr").value.trim(), login:$("cc-login").value.trim(),
     password:$("cc-password").value, name:$("cc-name").value.trim() };
   if(!body.addr||!body.login||!body.password||!body.name){ authErr("Заполните все поля: адрес, логин и пароль хоста и ваше имя"); return; }
@@ -936,6 +1020,113 @@ $("btn-disconnect").onclick=async()=>{
   stopAllMedia(); closeAllPcs();
   try{ await api("/api/disconnect",{}); }catch(e){}
   refreshState();
+};
+
+/* ================= простой вход: вкладки, поиск хостов, код подключения ================= */
+let authTab=null;
+let hostHintShown=false;
+function setAuthTab(tab){
+  authTab=tab;
+  $("auth-card-host").classList.toggle("hidden", tab!=="host");
+  $("auth-card-join").classList.toggle("hidden", tab!=="join");
+  $("tab-host").classList.toggle("secondary", tab!=="host");
+  $("tab-join").classList.toggle("secondary", tab!=="join");
+}
+$("tab-host").onclick=()=>setAuthTab("host");
+$("tab-join").onclick=()=>setAuthTab("join");
+
+function renderDiscovered(){
+  const box=$("discovered-box"); if(!box) return;
+  const disc=S?.discovered_hosts||[];
+  box.classList.toggle("hidden", !disc.length);
+  const dl=$("discovered-list"); dl.innerHTML="";
+  for(const d of disc){
+    const b=document.createElement("button");
+    b.type="button"; b.className="btn secondary disc-btn";
+    b.textContent=`🏠 ${d.name} · ${d.addr}`;
+    b.onclick=()=>{
+      $("cc-addr").value=d.addr;
+      if(d.login) $("cc-login").value=d.login;
+      toast("Адрес хоста подставлен. Осталось ввести пароль хоста — он подтвердит подключение.");
+      $("cc-password").focus();
+    };
+    dl.appendChild(b);
+  }
+}
+
+/// Разобрать строку: код kypbacord://join?... → подставить адрес/логин и включить виртуальную сеть.
+function applyInviteString(raw){
+  const txt=(raw||"").trim();
+  if(!txt.startsWith("kypbacord://")) return false;
+  try{
+    const q=new URL(txt).searchParams;
+    const addr=q.get("addr"), login=q.get("login");
+    if(addr) $("cc-addr").value=addr;
+    if(login) $("cc-login").value=login;
+    const relay=q.get("relay"), net=q.get("net"), token=q.get("token")||"";
+    if(relay&&net){
+      api("/api/vlan/enable",{relay_addr:relay,net,token}).then(()=>{
+        toast("Виртуальная сеть включена по приглашению 🌐",5000);
+        setTimeout(refreshState,800);
+      }).catch(e=>toast("Не удалось включить виртуальную сеть по приглашению: "+e.message,6000));
+    }
+    if(addr||login){
+      toast("Код подключения применён: адрес и логин подставлены. Введите пароль хоста и нажмите «Подключиться».",6000);
+      return true;
+    }
+  }catch(e){ /* не код — обычная строка адреса */ }
+  return false;
+}
+$("btn-paste-invite").onclick=async()=>{
+  try{
+    const txt=await navigator.clipboard.readText();
+    if(!applyInviteString(txt)) toast("В буфере обмена нет кода подключения KYPBAcord. Скопируйте код у хоста (кнопка «🔗 Пригласить») и попробуйте ещё раз.",6000);
+  }catch(e){
+    toast("Браузер не дал доступ к буферу обмена — вставьте код вручную в поле адреса выше.",5000);
+    $("cc-addr").focus();
+  }
+};
+$("cc-addr").addEventListener("paste",e=>{
+  try{
+    const txt=(e.clipboardData||window.clipboardData).getData("text");
+    if(txt&&applyInviteString(txt)) e.preventDefault();
+  }catch(err){}
+});
+$("cc-addr").addEventListener("change",()=>{ applyInviteString($("cc-addr").value); });
+
+function genReadablePassword(len){
+  const abc="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const b=new Uint8Array(len); crypto.getRandomValues(b);
+  return Array.from(b).map(x=>abc[x%abc.length]).join("");
+}
+$("hc-gen-pass").onclick=()=>{
+  const inp=$("hc-password"); inp.type="text"; inp.value=genReadablePassword(16);
+  toast("Пароль хоста придуман и показан в поле. Запишите его и передайте участникам.",6000);
+};
+
+/* код-приглашение от хоста */
+async function refreshInvite(){
+  const tokEl=$("invite-token");
+  const tok=tokEl?tokEl.value.trim():"";
+  try{
+    const v=await api("/api/invite"+(tok?("?net_token="+encodeURIComponent(tok)):""));
+    $("invite-code").value=v.code||"";
+    $("invite-vlan-box").classList.toggle("hidden", !v.has_vlan);
+  }catch(e){ toast(e.message,5000); }
+}
+$("btn-invite").onclick=async()=>{
+  $("invite-token").value="";
+  $("invite-modal").classList.add("show");
+  await refreshInvite();
+};
+let inviteTimer=null;
+$("invite-token").addEventListener("input",()=>{ clearTimeout(inviteTimer); inviteTimer=setTimeout(refreshInvite,400); });
+$("invite-close").onclick=()=>$("invite-modal").classList.remove("show");
+$("invite-refresh").onclick=refreshInvite;
+$("invite-copy").onclick=()=>copyText($("invite-code").value,"Код подключения скопирован — отправьте его участнику");
+if(navigator.share) $("invite-share").classList.remove("hidden");
+$("invite-share").onclick=async()=>{
+  try{ await navigator.share({title:"KYPBAcord — приглашение в чат", text:$("invite-code").value}); }catch(e){}
 };
 
 /* ================= настройки ================= */
