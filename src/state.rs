@@ -221,13 +221,22 @@ impl AppState {
         {
             let mut g = self.inner.lock().unwrap();
             let now = crate::util::unix_millis();
-            if let Some(d) = g.discovered.iter_mut().find(|d| d.addr == addr) {
-                if d.name != name || d.login != login {
-                    changed = true;
+            // Один хост = пара (логин, порт): маяк приходит и с адреса интерфейса,
+            // и с loopback — не показываем дубликаты, предпочитаем не-loopback адрес.
+            fn port_of(a: &str) -> &str { a.rsplit(':').next().unwrap_or("") }
+            let same_host = |d: &DiscoveredInfo| d.login == login && port_of(&d.addr) == port_of(addr);
+            let is_loop = |a: &str| a.starts_with("127.0.0.1:") || a.starts_with("[::1]:");
+            if let Some(d) = g.discovered.iter_mut().find(|d| same_host(d)) {
+                if is_loop(addr) && !is_loop(&d.addr) {
+                    d.seen_ms = now; // настоящий адрес уже есть — только освежаем
+                } else {
+                    if d.addr != addr || d.name != name {
+                        changed = true;
+                    }
+                    d.name = name.to_string();
+                    d.addr = addr.to_string();
+                    d.seen_ms = now;
                 }
-                d.name = name.to_string();
-                d.login = login.to_string();
-                d.seen_ms = now;
             } else {
                 g.discovered.push(DiscoveredInfo {
                     name: name.to_string(),
